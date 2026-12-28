@@ -110,7 +110,6 @@ func (writer *pdfExportWriter) writeBlocks(nodes []importNode, indent float64) e
 
 func (writer *pdfExportWriter) writeParagraph(node importNode, indent float64, heading bool) error {
 	size := pdfBodySize
-	style := pdfRegularStyle(node)
 	before := 0.0
 	after := pdfParagraphAfter
 	if heading {
@@ -129,7 +128,6 @@ func (writer *pdfExportWriter) writeParagraph(node importNode, indent float64, h
 			before = 10
 			after = 6
 		}
-		style |= gopdf.Bold
 		if writer.y > pdfTop {
 			if writer.y+before+size*1.45 > pdfBottom {
 				writer.newPage()
@@ -138,7 +136,7 @@ func (writer *pdfExportWriter) writeParagraph(node importNode, indent float64, h
 			}
 		}
 	}
-	if err := writer.writeText(pdfNodeText(node), "Inter", style, size, importNodeAlignment(node), indent); err != nil {
+	if err := writer.writeInlineParagraph(node, indent, heading, ""); err != nil {
 		return err
 	}
 	writer.addSpacing(after)
@@ -155,6 +153,17 @@ func (writer *pdfExportWriter) writeList(node importNode, indent float64) error 
 		for _, child := range item.Content {
 			if child.Type == "bulletList" || child.Type == "orderedList" {
 				if err := writer.writeBlocks([]importNode{child}, indent+30); err != nil {
+					return err
+				}
+				continue
+			}
+			if child.Type == "paragraph" || child.Type == "heading" {
+				childPrefix := ""
+				if !wrote {
+					childPrefix = prefix
+					wrote = true
+				}
+				if err := writer.writeInlineParagraph(child, indent+18, child.Type == "heading", childPrefix); err != nil {
 					return err
 				}
 				continue

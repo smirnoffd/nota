@@ -272,6 +272,7 @@ Markdown does not have a universal native text-alignment property. The implement
 - Paragraphs have explicit after-spacing; H1/H2/H3 have different sizes and before/after spacing.
 - Tables need measured cell widths, wrapping and borders.
 - Code blocks use Noto Sans Mono, padding, a background rectangle and a border; long blocks continue on new pages.
+- Inline `code` marks, including those in list items and wrapped lines, also use Noto Sans Mono and a light background; rich inline layout preserves bold, italic, underline and alignment.
 - Text baseline is currently `writer.y + size * 1.2`; changing vertical metrics can reintroduce overlap after tables/code blocks.
 
 ### DOCX export
