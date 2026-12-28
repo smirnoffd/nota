@@ -24,7 +24,7 @@ Nota — MVP базы знаний и документов: вложенные �
 | Редактор | Tiptap 2.x / ProseMirror, StarterKit, Table, TaskList, TextAlign, Underline, Placeholder |
 | Стили | Tailwind CSS 3.4.17, PostCSS, Autoprefixer |
 | Иконки | `lucide-react` |
-| PDF | `github.com/signintech/gopdf` + embedded Noto Sans / Noto Sans Mono |
+| PDF | `github.com/signintech/gopdf` + embedded Inter / Noto Sans Mono |
 | Импорт PDF | `github.com/ledongthuc/pdf` |
 | Markdown/HTML | `github.com/yuin/goldmark` + `golang.org/x/net/html` |
 | DOCX | собственная генерация OOXML через `archive/zip` и `encoding/xml` |
@@ -78,7 +78,7 @@ nota-mvp/
 │   │   ├── 003_folder_assets.sql
 │   │   ├── 004_shares.sql
 │   │   └── 005_trash.sql
-│   ├── assets/                 # embedded Noto TTF fonts and licenses
+│   ├── assets/                 # embedded Inter and Noto TTF fonts and licenses
 │   └── web/dist/               # generated frontend bundle; do not edit
 ├── frontend/
 │   ├── src/
@@ -267,10 +267,11 @@ Markdown does not have a universal native text-alignment property. The implement
 
 ### PDF export
 
-- Fonts are embedded from `backend/assets/*.ttf`; do not replace them with system-dependent font paths.
+- Fonts are embedded from `backend/assets/*.ttf`; do not replace them with system-dependent font paths. Body text uses Inter Regular/Bold/Italic/BoldItalic; code uses Noto Sans Mono.
 - Avoid passing empty strings to gopdf wrapping/text APIs; blank lines need explicit vertical advancement.
+- Paragraphs have explicit after-spacing; H1/H2/H3 have different sizes and before/after spacing.
 - Tables need measured cell widths, wrapping and borders.
-- Code blocks use Noto Sans Mono and a background rectangle.
+- Code blocks use Noto Sans Mono, padding, a background rectangle and a border; long blocks continue on new pages.
 - Text baseline is currently `writer.y + size * 1.2`; changing vertical metrics can reintroduce overlap after tables/code blocks.
 
 ### DOCX export
@@ -279,9 +280,13 @@ DOCX is generated manually as OOXML ZIP/XML, not through an external office suit
 
 - `w:tblGrid` and fixed layout;
 - per-cell `w:tcW` and `w:vAlign`;
-- XML escaping;
+- XML escaping and valid `w:pPr`/`w:rPr` element order;
 - empty-cell handling;
-- first-row/header formatting.
+- first-row/header formatting;
+- `Normal`, `Heading1`–`Heading3`, `ListParagraph`, `Quote` and `CodeBlock` styles with explicit paragraph spacing;
+- Inter and Noto Sans Mono fonts embedded through `word/fontTable.xml` and `word/_rels/fontTable.xml.rels`, with licenses in `word/fonts`.
+
+Export filenames are sanitized in `exportFilename`. `Content-Disposition` includes both an ASCII `filename` fallback and UTF-8 `filename*`; the frontend reads the response filename and uses a direct attachment navigation on iOS, where blob downloads can lose their names.
 
 ## 10. Development rules for agents
 
@@ -292,7 +297,7 @@ DOCX is generated manually as OOXML ZIP/XML, not through an external office suit
 5. Treat Tiptap JSON as the canonical document format. Preserve node `attrs`, `marks`, table attributes and existing content when implementing import/export or editor changes.
 6. Build frontend before rebuilding the Go binary; otherwise the embedded `backend/web/dist` can be stale.
 7. Use a portal for fixed modals inside sticky/transformed containers.
-8. Do not edit or commit generated `dist`, `node_modules`, database or binary files.
+8. Do not edit or commit generated `dist`, `node_modules`, database or executable files. Font assets in `backend/assets` are intentional embedded resources.
 9. Preserve security headers in `backend/auth.go`, HTTP-only session cookies and the distinction between private and public share routes.
 10. Do not commit secrets, session tokens, database files, `.env`, certificates or local credentials. Use `NOTA_ADMIN_PASSWORD` for bootstrap and rotation.
 

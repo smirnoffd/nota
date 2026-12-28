@@ -45,7 +45,7 @@ func (s *server) exportPage(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 		extension = ".docx"
 	case "pdf":
-		data, err = exportPDF(document)
+		data, err = exportPDF(document, item.Title)
 		contentType = "application/pdf"
 		extension = ".pdf"
 	case "md", "markdown":
@@ -62,10 +62,7 @@ func (s *server) exportPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.info("document exported", "page_id", id, "format", format)
 	filename := exportFilename(item.Title, extension)
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
-	if disposition == "" {
-		disposition = "attachment"
-	}
+	disposition := exportContentDisposition(filename)
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
@@ -79,12 +76,47 @@ func exportFilename(title, extension string) string {
 		title = "document"
 	}
 	title = strings.Map(func(value rune) rune {
-		if value == '/' || value == '\\' || value < 0x20 || value == 0x7f {
+		if value == '/' || value == '\\' || value == ':' || value == '*' || value == '?' || value == '"' || value == '<' || value == '>' || value == '|' || value < 0x20 || value == 0x7f {
 			return '-'
 		}
 		return value
 	}, title)
+	title = strings.Trim(title, " .")
+	if title == "" {
+		title = "document"
+	}
 	return title + extension
+}
+
+func exportASCIIFilename(filename string) string {
+	extension := ""
+	base := filename
+	if index := strings.LastIndex(filename, "."); index >= 0 {
+		extension = filename[index:]
+		base = filename[:index]
+	}
+	base = strings.Map(func(value rune) rune {
+		if value < 0x20 || value > 0x7e || value == '/' || value == '\\' || value == ':' || value == '*' || value == '?' || value == '"' || value == '<' || value == '>' || value == '|' {
+			return '-'
+		}
+		return value
+	}, base)
+	base = strings.Trim(base, " .-")
+	if base == "" {
+		base = "document"
+	}
+	return base + extension
+}
+
+func exportContentDisposition(filename string) string {
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+	if disposition == "" {
+		return "attachment"
+	}
+	if strings.Contains(disposition, "filename*=") {
+		return fmt.Sprintf(`attachment; filename="%s"; %s`, exportASCIIFilename(filename), strings.TrimPrefix(disposition, "attachment; "))
+	}
+	return disposition
 }
 
 func exportMarkdown(document importDoc) string {

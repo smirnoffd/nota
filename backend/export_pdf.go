@@ -9,32 +9,39 @@ import (
 	"github.com/signintech/gopdf"
 )
 
-//go:embed assets/*.ttf
+//go:embed assets/*
 var exportFontFiles embed.FS
 
 const pdfLeft = 50.0
 const pdfRight = 545.0
+const pdfTop = 50.0
 const pdfBottom = 790.0
+const pdfBodySize = 11.0
+const pdfParagraphAfter = 8.0
 
 type pdfExportWriter struct {
 	pdf *gopdf.GoPdf
 	y   float64
 }
 
-func exportPDF(document importDoc) ([]byte, error) {
+func exportPDF(document importDoc, title string) ([]byte, error) {
 	pdf := &gopdf.GoPdf{}
 	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: *gopdf.PageSizeA4})
+	if title == "" {
+		title = "document"
+	}
+	pdf.SetInfo(gopdf.PdfInfo{Title: title, Creator: "Nota", Producer: "Nota"})
 	pdf.AddPage()
-	pdf.SetMargins(pdfLeft, 50, 50, 50)
+	pdf.SetMargins(pdfLeft, pdfTop, 50, 50)
 	fonts := []struct {
 		family string
 		file   string
 		style  int
 	}{
-		{"NotoSans", "NotoSans-Regular.ttf", gopdf.Regular},
-		{"NotoSans", "NotoSans-Bold.ttf", gopdf.Bold},
-		{"NotoSans", "NotoSans-Italic.ttf", gopdf.Italic},
-		{"NotoSans", "NotoSans-BoldItalic.ttf", gopdf.Bold | gopdf.Italic},
+		{"Inter", "Inter-Regular.ttf", gopdf.Regular},
+		{"Inter", "Inter-Bold.ttf", gopdf.Bold},
+		{"Inter", "Inter-Italic.ttf", gopdf.Italic},
+		{"Inter", "Inter-BoldItalic.ttf", gopdf.Bold | gopdf.Italic},
 		{"NotoSansMono", "NotoSansMono-Regular.ttf", gopdf.Regular},
 	}
 	for _, font := range fonts {
@@ -48,7 +55,7 @@ func exportPDF(document importDoc) ([]byte, error) {
 		}
 	}
 	pdf.SetTextColor(35, 35, 35)
-	writer := &pdfExportWriter{pdf: pdf, y: 50}
+	writer := &pdfExportWriter{pdf: pdf, y: pdfTop}
 	if err := writer.writeBlocks(document.Content, 0); err != nil {
 		return nil, err
 	}
@@ -62,43 +69,36 @@ func exportPDF(document importDoc) ([]byte, error) {
 func (writer *pdfExportWriter) writeBlocks(nodes []importNode, indent float64) error {
 	for _, node := range nodes {
 		switch node.Type {
-		case "paragraph", "heading":
-			size := 11.0
-			style := pdfRegularStyle(node)
-			if node.Type == "heading" {
-				size = 20.0 / float64(importNodeLevel(node))
-				if size < 14 {
-					size = 14
-				}
-				style |= gopdf.Bold
+		case "paragraph":
+			if err := writer.writeParagraph(node, indent, false); err != nil {
+				return err
 			}
-			if err := writer.writeText(pdfNodeText(node), "NotoSans", style, size, importNodeAlignment(node), indent); err != nil {
+		case "heading":
+			if err := writer.writeParagraph(node, indent, true); err != nil {
 				return err
 			}
 		case "bulletList", "orderedList":
-			for index, item := range node.Content {
-				prefix := "• "
-				if node.Type == "orderedList" {
-					prefix = fmt.Sprintf("%d. ", index+1)
-				}
-				if err := writer.writeText(prefix+pdfNodeText(item), "NotoSans", pdfRegularStyle(item), 11, "", indent+12); err != nil {
-					return err
-				}
+			if err := writer.writeList(node, indent); err != nil {
+				return err
 			}
 		case "codeBlock":
 			if err := writer.writeCodeBlock(node, indent); err != nil {
 				return err
 			}
 		case "blockquote":
-			if err := writer.writeBlocks(node.Content, indent+20); err != nil {
+			if writer.y > pdfTop {
+				writer.addSpacing(6)
+			}
+			if err := writer.writeBlocks(node.Content, indent+18); err != nil {
 				return err
 			}
+			writer.addSpacing(6)
 		case "table":
 			if err := writer.writeTable(node, indent); err != nil {
 				return err
 			}
 		case "horizontalRule":
-			writer.y += 10
+			writer.writeHorizontalRule(indent)
 		default:
 			if err := writer.writeBlocks(node.Content, indent); err != nil {
 				return err
@@ -108,26 +108,104 @@ func (writer *pdfExportWriter) writeBlocks(nodes []importNode, indent float64) e
 	return nil
 }
 
+func (writer *pdfExportWriter) writeParagraph(node importNode, indent float64, heading bool) error {
+	size := pdfBodySize
+	style := pdfRegularStyle(node)
+	before := 0.0
+	after := pdfParagraphAfter
+	if heading {
+		level := importNodeLevel(node)
+		switch level {
+		case 1:
+			size = 20
+			before = 18
+			after = 10
+		case 2:
+			size = 16
+			before = 14
+			after = 8
+		default:
+			size = 14
+			before = 10
+			after = 6
+		}
+		style |= gopdf.Bold
+		if writer.y > pdfTop {
+			if writer.y+before+size*1.45 > pdfBottom {
+				writer.newPage()
+			} else {
+				writer.y += before
+			}
+		}
+	}
+	if err := writer.writeText(pdfNodeText(node), "Inter", style, size, importNodeAlignment(node), indent); err != nil {
+		return err
+	}
+	writer.addSpacing(after)
+	return nil
+}
+
+func (writer *pdfExportWriter) writeList(node importNode, indent float64) error {
+	for index, item := range node.Content {
+		prefix := "• "
+		if node.Type == "orderedList" {
+			prefix = fmt.Sprintf("%d. ", index+1)
+		}
+		wrote := false
+		for _, child := range item.Content {
+			if child.Type == "bulletList" || child.Type == "orderedList" {
+				if err := writer.writeBlocks([]importNode{child}, indent+30); err != nil {
+					return err
+				}
+				continue
+			}
+			text := pdfNodeText(child)
+			if !wrote {
+				text = prefix + text
+				wrote = true
+			}
+			if err := writer.writeText(text, "Inter", pdfRegularStyle(child), pdfBodySize, "", indent+18); err != nil {
+				return err
+			}
+		}
+		if !wrote && pdfNodeText(item) != "" {
+			if err := writer.writeText(prefix+pdfNodeText(item), "Inter", pdfRegularStyle(item), pdfBodySize, "", indent+18); err != nil {
+				return err
+			}
+		}
+		writer.addSpacing(3)
+	}
+	writer.addSpacing(4)
+	return nil
+}
+
 func (writer *pdfExportWriter) writeText(text, family string, style int, size float64, alignment string, indent float64) error {
 	if err := writer.pdf.SetFontWithStyle(family, style, size); err != nil {
 		return err
 	}
 	width := pdfRight - pdfLeft - indent
+	if width <= 0 {
+		return nil
+	}
 	for _, rawLine := range strings.Split(text, "\n") {
 		if strings.TrimSpace(rawLine) == "" {
-			writer.y += size * 1.4
+			writer.y += size * 1.35
 			continue
 		}
 		lines, err := writer.pdf.SplitTextWithWordWrap(rawLine, width)
 		if err != nil {
 			return err
 		}
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
 		for _, line := range lines {
 			if strings.TrimSpace(line) == "" {
-				writer.y += size * 1.45
+				writer.y += size * 1.35
 				continue
 			}
-			writer.ensureSpace(size * 1.45)
+			lineHeight := size * 1.45
+			writer.ensureSpace(lineHeight)
 			lineWidth, err := writer.pdf.MeasureTextWidth(line)
 			if err != nil {
 				return err
@@ -143,17 +221,22 @@ func (writer *pdfExportWriter) writeText(text, family string, style int, size fl
 			if err := writer.pdf.Text(line); err != nil {
 				return err
 			}
-			writer.y += size * 1.45
+			writer.y += lineHeight
 		}
 	}
 	return nil
 }
 
 func (writer *pdfExportWriter) writeCodeBlock(node importNode, indent float64) error {
+	if writer.y > pdfTop {
+		writer.addSpacing(8)
+	}
 	if err := writer.pdf.SetFontWithStyle("NotoSansMono", gopdf.Regular, 9); err != nil {
 		return err
 	}
-	width := pdfRight - pdfLeft - indent - 16
+	const lineHeight = 13.0
+	const padding = 8.0
+	width := pdfRight - pdfLeft - indent - padding*2
 	lines := make([]string, 0)
 	for _, rawLine := range strings.Split(pdfNodeText(node), "\n") {
 		if strings.TrimSpace(rawLine) == "" {
@@ -164,33 +247,60 @@ func (writer *pdfExportWriter) writeCodeBlock(node importNode, indent float64) e
 		if err != nil {
 			return err
 		}
-		lines = append(lines, wrapped...)
+		if len(wrapped) == 0 {
+			lines = append(lines, "")
+		} else {
+			lines = append(lines, wrapped...)
+		}
 	}
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
-	height := float64(len(lines))*12 + 16
-	writer.ensureSpace(height + 8)
-	x := pdfLeft + indent
-	y := writer.y
-	writer.pdf.SetFillColor(245, 245, 245)
-	writer.pdf.RectFromUpperLeftWithStyle(x, y, width+16, height, "F")
-	writer.pdf.SetStrokeColor(212, 212, 212)
-	writer.pdf.SetLineWidth(0.5)
-	writer.pdf.RectFromUpperLeftWithStyle(x, y, width+16, height, "D")
-	writer.pdf.SetTextColor(45, 45, 45)
-	for index, line := range lines {
-		writer.pdf.SetXY(x+8, y+14+float64(index)*12)
-		if strings.TrimSpace(line) == "" {
-			continue
+	for start := 0; start < len(lines); {
+		if writer.y+padding*2+lineHeight+8 > pdfBottom {
+			writer.newPage()
 		}
-		if err := writer.pdf.Text(line); err != nil {
-			return err
+		available := int((pdfBottom - writer.y - padding*2 - 8) / lineHeight)
+		if available < 1 {
+			writer.newPage()
+			available = int((pdfBottom - writer.y - padding*2 - 8) / lineHeight)
 		}
+		count := len(lines) - start
+		if count > available {
+			count = available
+		}
+		height := float64(count)*lineHeight + padding*2
+		x := pdfLeft + indent
+		y := writer.y
+		writer.pdf.SetFillColor(243, 244, 246)
+		writer.pdf.RectFromUpperLeftWithStyle(x, y, width+padding*2, height, "F")
+		writer.pdf.SetStrokeColor(212, 212, 212)
+		writer.pdf.SetLineWidth(0.5)
+		writer.pdf.RectFromUpperLeftWithStyle(x, y, width+padding*2, height, "D")
+		writer.pdf.SetTextColor(55, 65, 81)
+		for index := 0; index < count; index++ {
+			line := lines[start+index]
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			writer.pdf.SetXY(x+padding, y+padding+9+float64(index)*lineHeight)
+			if err := writer.pdf.Text(line); err != nil {
+				return err
+			}
+		}
+		writer.pdf.SetTextColor(35, 35, 35)
+		writer.y = y + height + 8
+		start += count
 	}
-	writer.pdf.SetTextColor(35, 35, 35)
-	writer.y = y + height + 8
 	return nil
+}
+
+func (writer *pdfExportWriter) writeHorizontalRule(indent float64) {
+	writer.addSpacing(6)
+	writer.ensureSpace(10)
+	writer.pdf.SetFillColor(212, 212, 212)
+	writer.pdf.RectFromUpperLeftWithStyle(pdfLeft+indent, writer.y, pdfRight-pdfLeft-indent, 0.5, "F")
+	writer.y += 10
 }
 
 func (writer *pdfExportWriter) writeTable(node importNode, indent float64) error {
@@ -212,7 +322,7 @@ func (writer *pdfExportWriter) writeTable(node importNode, indent float64) error
 			if rowIndex == 0 || cell.Type == "tableHeader" {
 				style = gopdf.Bold
 			}
-			if err := writer.pdf.SetFontWithStyle("NotoSans", style, 9); err != nil {
+			if err := writer.pdf.SetFontWithStyle("Inter", style, 9); err != nil {
 				return err
 			}
 			if strings.TrimSpace(pdfNodeText(cell)) == "" {
@@ -247,7 +357,7 @@ func (writer *pdfExportWriter) writeTable(node importNode, indent float64) error
 			if rowIndex == 0 || cell.Type == "tableHeader" {
 				style = gopdf.Bold
 			}
-			if err := writer.pdf.SetFontWithStyle("NotoSans", style, 9); err != nil {
+			if err := writer.pdf.SetFontWithStyle("Inter", style, 9); err != nil {
 				return err
 			}
 			alignment := pdfCellAlignment(cell)
@@ -274,14 +384,24 @@ func (writer *pdfExportWriter) writeTable(node importNode, indent float64) error
 		}
 		writer.y = y + rowHeight
 	}
-	writer.y += 6
+	writer.addSpacing(8)
 	return nil
 }
 
 func (writer *pdfExportWriter) ensureSpace(height float64) {
 	if writer.y+height > pdfBottom {
-		writer.pdf.AddPage()
-		writer.y = 50
+		writer.newPage()
+	}
+}
+
+func (writer *pdfExportWriter) newPage() {
+	writer.pdf.AddPage()
+	writer.y = pdfTop
+}
+
+func (writer *pdfExportWriter) addSpacing(spacing float64) {
+	if writer.y+spacing <= pdfBottom {
+		writer.y += spacing
 	}
 }
 

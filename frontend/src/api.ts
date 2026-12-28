@@ -20,6 +20,20 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>
 }
 
+function exportDownloadName(response: Response, fallback: string) {
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const encoded = disposition.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i)
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].trim().replace(/^UTF-8''/i, '').replace(/^["']|["']$/g, ''))
+    } catch {
+      return fallback
+    }
+  }
+  const plain = disposition.match(/filename\s*=\s*"([^"]+)"/i)
+  return plain?.[1] || fallback
+}
+
 export const api = {
   me: () => request<User>('/api/auth/me'),
   login: (username: string, password: string) => request<User>('/api/auth/login', {
@@ -63,16 +77,23 @@ export const api = {
     body: JSON.stringify({ title, parent_id: parentId, is_folder: isFolder }),
   }),
   exportPage: async (id: number, format: 'docx' | 'pdf' | 'md', filename: string) => {
-    const response = await fetch(`/api/pages/${id}/export?format=${format}`, { credentials: 'include' })
+    const exportUrl = `/api/pages/${id}/export?format=${format}`
+    const response = await fetch(exportUrl, { credentials: 'include' })
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { error?: string } | null
       throw new Error(body?.error || `Export failed (${response.status})`)
+    }
+    const fallback = `${(filename.trim() || 'document').replace(/[\\/:*?"<>|]/g, '-')}.${format}`
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    if (isIOS) {
+      window.location.assign(exportUrl)
+      return
     }
     const blob = await response.blob()
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `${filename.replace(/[\\/:*?"<>|]/g, '-')}.${format}`
+    link.download = exportDownloadName(response, fallback)
     document.body.appendChild(link)
     link.click()
     link.remove()

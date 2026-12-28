@@ -23,7 +23,7 @@ Backend и frontend находятся в отдельных каталогах.
 └── README.md
 ```
 
-Не коммитьте `backend/web/dist`, `frontend/node_modules`, `frontend/dist`, `data`, `.env`, бинарники, сертификаты и ключи.
+Не коммитьте `backend/web/dist`, `frontend/node_modules`, `frontend/dist`, `data`, `.env`, исполняемые файлы, сертификаты и ключи. Шрифты в `backend/assets` — предназначенные встраиваемые ресурсы.
 
 ## Возможности
 
@@ -31,7 +31,7 @@ Backend и frontend находятся в отдельных каталогах.
 - Tiptap-редактор с таблицами, списками, кодом и выравниванием;
 - autosave и поиск через SQLite FTS5;
 - импорт DOCX, PDF, MD, Markdown и HTML;
-- экспорт в DOCX, PDF и Markdown;
+- экспорт в DOCX, PDF и Markdown с Inter, заголовками, интервалами и отдельным оформлением код-блоков;
 - иконки и обложки папок, загрузка изображений;
 - UUID-ссылки с правами `read` и `write`;
 - копирование страниц и папок, корзина с восстановлением и удалением навсегда;
