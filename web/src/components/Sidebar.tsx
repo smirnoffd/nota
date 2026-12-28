@@ -1,0 +1,147 @@
+import { useState } from 'react'
+import { ChevronDown, ChevronRight, FolderPlus, Plus } from 'lucide-react'
+import type { PageSummary } from '../types'
+import FolderIcon from './FolderIcon'
+import Logo from './Logo'
+
+type SidebarProps = {
+  pages: PageSummary[]
+  selectedId?: number
+  username: string
+  onSelect: (id: number) => void
+  onCreate: (parentId: number | null) => void
+  onCreateFolder: (parentId: number | null) => void
+  onLogout: () => void
+}
+
+type TreeNodeProps = {
+  page: PageSummary
+  pages: PageSummary[]
+  selectedId?: number
+  depth: number
+  collapsed: Set<number>
+  onToggle: (id: number) => void
+  onSelect: (id: number) => void
+  onCreate: (parentId: number) => void
+  onCreateFolder: (parentId: number) => void
+}
+
+function TreeNode({ page, pages, selectedId, depth, collapsed, onToggle, onSelect, onCreate, onCreateFolder }: TreeNodeProps) {
+  const children = pages.filter((item) => item.parent_id === page.id)
+  const isCollapsed = collapsed.has(page.id)
+  return (
+    <div>
+      <div
+        className={`group flex items-center rounded-md pr-1 text-sm transition-colors ${selectedId === page.id ? 'bg-neutral-200/70 text-neutral-900' : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'}`}
+        style={{ paddingLeft: `${8 + depth * 14}px` }}
+      >
+        <button
+          type="button"
+          className="flex h-8 w-5 shrink-0 items-center justify-center text-neutral-400"
+          onClick={() => onToggle(page.id)}
+          aria-label={isCollapsed ? 'Развернуть' : 'Свернуть'}
+        >
+          {children.length > 0 ? isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} /> : <span className="h-1 w-1 rounded-full bg-neutral-300" />}
+        </button>
+        <button type="button" onClick={() => onSelect(page.id)} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left">
+          <FolderIcon page={page} size={15} className="shrink-0 text-neutral-400" />
+          <span className="truncate">{page.title}</span>
+        </button>
+        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
+          <button
+            type="button"
+            title="Создать вложенную страницу"
+            aria-label="Создать вложенную страницу"
+            onClick={() => onCreate(page.id)}
+            className="flex h-6 w-6 items-center justify-center rounded text-neutral-400 hover:bg-white hover:text-neutral-800"
+          >
+            <Plus size={14} />
+          </button>
+          {page.is_folder && <button
+            type="button"
+            title="Создать подпапку"
+            aria-label="Создать подпапку"
+            onClick={() => onCreateFolder(page.id)}
+            className="flex h-6 w-6 items-center justify-center rounded text-neutral-400 hover:bg-white hover:text-neutral-800"
+          >
+            <FolderPlus size={14} />
+          </button>}
+        </div>
+      </div>
+      {!isCollapsed && children.map((child) => (
+        <TreeNode
+          key={child.id}
+          page={child}
+          pages={pages}
+          selectedId={selectedId}
+          depth={depth + 1}
+          collapsed={collapsed}
+          onToggle={onToggle}
+          onSelect={onSelect}
+          onCreate={onCreate}
+          onCreateFolder={onCreateFolder}
+        />
+      ))}
+    </div>
+  )
+}
+
+export default function Sidebar({ pages, selectedId, username, onSelect, onCreate, onCreateFolder, onLogout }: SidebarProps) {
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
+  const roots = pages.filter((page) => page.parent_id === null)
+  const toggle = (id: number) => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  return (
+    <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-canvas">
+      <div className="flex h-16 items-center gap-2 border-b border-line px-5">
+        <Logo size={32} />
+        <div>
+          <div className="text-sm font-semibold tracking-tight">Nota</div>
+          <div className="text-[11px] text-neutral-400">База знаний</div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 p-3">
+        <button type="button" onClick={() => onCreate(null)} className="flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-2 py-2 text-xs font-medium text-neutral-700 shadow-sm transition-colors hover:bg-neutral-50">
+          <Plus size={15} />
+          Страница
+        </button>
+        <button type="button" onClick={() => onCreateFolder(null)} className="flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-2 py-2 text-xs font-medium text-neutral-700 shadow-sm transition-colors hover:bg-neutral-50">
+          <FolderPlus size={15} />
+          Папка
+        </button>
+      </div>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="Страницы и папки">
+        {roots.length === 0 ? (
+          <div className="px-4 py-8 text-center text-xs leading-5 text-neutral-400">Создайте первую страницу<br />или папку для базы знаний</div>
+        ) : roots.map((page) => (
+          <TreeNode
+            key={page.id}
+            page={page}
+            pages={pages}
+            selectedId={selectedId}
+            depth={0}
+            collapsed={collapsed}
+            onToggle={toggle}
+            onSelect={onSelect}
+            onCreate={onCreate}
+            onCreateFolder={onCreateFolder}
+          />
+        ))}
+      </nav>
+      <div className="flex items-center justify-between border-t border-line px-5 py-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-xs font-semibold uppercase">{username.slice(0, 1)}</div>
+          <span className="truncate text-xs text-neutral-500">{username}</span>
+        </div>
+        <button type="button" onClick={onLogout} className="text-xs text-neutral-400 hover:text-neutral-800">Выйти</button>
+      </div>
+    </aside>
+  )
+}

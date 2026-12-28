@@ -1,0 +1,15 @@
+ALTER TABLE pages ADD COLUMN icon_type TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE pages ADD COLUMN icon_value TEXT NOT NULL DEFAULT '';
+ALTER TABLE pages ADD COLUMN cover_type TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE pages ADD COLUMN cover_value TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_assets_kind ON assets(kind);
