@@ -1,7 +1,11 @@
 data/
-web/node_modules/
-web/dist/
+frontend/node_modules/
+frontend/dist/
+backend/web/dist/
+backend/nota
 nota
+*.exe
 *.db
 *.db-shm
 *.db-wal
+*.swp

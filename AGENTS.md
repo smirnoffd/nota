@@ -2,16 +2,16 @@
 
 ## 1. Что такое проект
 
-Nota — MVP базы знаний и документов: вложенные папки и страницы, rich-text редактор, поиск, загрузка документов, экспорт и общий доступ по UUID-ссылкам.
+Nota — MVP базы знаний и документов: вложенные папки и страницы, rich-text редактор, поиск, импорт документов, экспорт и общий доступ по UUID-ссылкам.
 
-Видимый бренд — **Nota**. Имя Go-модуля и frontend-пакета остаётся `nota-mvp` / `nota-mvp-web`; это технические имена, а не старый бренд.
+Видимый бренд — **Nota**. Технические имена Go-модуля и frontend-пакета — `nota-mvp` и `nota-mvp-web`.
 
 Приложение состоит из двух частей:
 
-- Go backend: HTTP API, SQLite, миграции, импорт и экспорт документов.
-- React SPA: workspace, Tiptap editor, папки, диалоги и публичный просмотр общего доступа.
+- `backend/`: Go HTTP API, SQLite, миграции, импорт и экспорт документов.
+- `frontend/`: React SPA с workspace, Tiptap editor, папками и диалогами.
 
-В production frontend собирается в `web/dist`, встраивается в Go-бинарник через `go:embed` и раздаётся тем же сервером. Отдельный frontend-сервер для production не нужен.
+В production frontend собирается в `backend/web/dist`, встраивается в Go-бинарник через `go:embed` и раздаётся тем же сервером. Отдельный frontend-сервер для production не нужен.
 
 ## 2. Стек
 
@@ -41,12 +41,12 @@ Browser SPA
   └── /s/{uuid} → same SPA, SharedView → public share API
 
 Production static files:
-web/dist (embedded with go:embed) → spaHandler()
+backend/web/dist (embedded with go:embed) → spaHandler()
 ```
 
 - Приватные API require session cookie `nota_session`.
 - Публичные `/api/public/shares/...` intentionally work without login cookie; access is controlled by the share token and scope.
-- `web/vite.config.ts` proxies `/api` to `http://localhost:8080` during Vite development.
+- `frontend/vite.config.ts` proxies `/api` to `http://localhost:8080` during Vite development.
 - Editor content is canonical **Tiptap JSON**, not Markdown. It is stored in `pages.content` as JSON text.
 - `pages.content_text` contains extracted text for FTS5 search.
 - Editor autosaves through `PATCH /api/pages/{id}` after a 1-second debounce; shared write mode uses the corresponding public PATCH endpoint.
@@ -55,44 +55,46 @@ web/dist (embedded with go:embed) → spaHandler()
 
 ```text
 nota-mvp/
-├── main.go                 # server startup, embedded assets, migration runner
-├── db.go                   # models, default content, JSON helpers, initial admin
-├── auth.go                 # routes, sessions, auth middleware, security headers
-├── pages.go                # page/folder CRUD, moving, search, page loading
-├── shares.go               # UUID shares, scoped public read/write APIs
-├── assets.go               # uploaded assets and folder icon/cover validation
-├── import.go               # DOCX/PDF/MD/HTML import and shared import model
-├── markdown.go             # Goldmark Markdown → HTML → Tiptap JSON conversion
-├── export.go               # export endpoint and Markdown serializer
-├── export_pdf.go           # PDF generation with gopdf and embedded fonts
-├── export_docx.go          # DOCX/OOXML generation
-├── static.go               # embedded SPA and fallback to index.html
-├── migrations/
-│   ├── 001_init.sql        # users, sessions, pages, FTS5 and triggers
-│   ├── 002_folders.sql     # is_folder
-│   ├── 003_folder_assets.sql # folder assets and assets table
-│   └── 004_shares.sql      # shares table
-├── assets/                 # embedded Noto TTF fonts and licenses
-├── web/
+├── backend/
+│   ├── main.go                 # server startup, embedded assets, migration runner
+│   ├── db.go                   # models, default content, JSON helpers, initial admin
+│   ├── auth.go                 # routes, sessions, auth middleware, security headers
+│   ├── pages.go                # page/folder CRUD, moving, search, page loading
+│   ├── shares.go               # UUID shares, scoped public read/write APIs
+│   ├── assets.go               # uploaded assets and folder icon/cover validation
+│   ├── import.go               # DOCX/PDF/MD/HTML import and shared import model
+│   ├── markdown.go             # Goldmark Markdown → HTML → Tiptap JSON conversion
+│   ├── export.go               # export endpoint and Markdown serializer
+│   ├── export_pdf.go           # PDF generation with gopdf and embedded fonts
+│   ├── export_docx.go          # DOCX/OOXML generation
+│   ├── static.go               # embedded SPA and fallback to index.html
+│   ├── go.mod / go.sum
+│   ├── migrations/
+│   │   ├── 001_init.sql
+│   │   ├── 002_folders.sql
+│   │   ├── 003_folder_assets.sql
+│   │   └── 004_shares.sql
+│   ├── assets/                 # embedded Noto TTF fonts and licenses
+│   └── web/dist/               # generated frontend bundle; do not edit
+├── frontend/
 │   ├── src/
-│   │   ├── main.tsx        # React entry point
-│   │   ├── App.tsx         # workspace state, navigation, login and dialogs
-│   │   ├── api.ts          # fetch wrapper and API client; credentials: include
-│   │   ├── types.ts        # shared frontend types and empty Tiptap document
-│   │   ├── tableFormatting.ts # Tiptap table extensions and conditional formatting
-│   │   ├── index.css       # Tailwind and ProseMirror styles
+│   │   ├── main.tsx            # React entry point
+│   │   ├── App.tsx             # workspace state, navigation, login and dialogs
+│   │   ├── api.ts              # fetch wrapper and API client
+│   │   ├── types.ts            # shared frontend types
+│   │   ├── tableFormatting.ts  # Tiptap table extensions and conditional formatting
+│   │   ├── index.css           # Tailwind and ProseMirror styles
 │   │   └── components/
-│   │       ├── Editor.tsx  # Tiptap editor, toolbar, table menu, autosave
-│   │       ├── CellFormattingModal.tsx # cell colors and conditional rules
-│   │       ├── Sidebar.tsx # workspace navigation
-│   │       ├── FolderView.tsx # folder contents
-│   │       ├── FolderIcon.tsx / FolderCover.tsx / GeneratedIcon.tsx
-│   │       ├── SharedView.tsx # public shared folder/page viewer/editor
-│   │       ├── ShareModal.tsx # create/copy/revoke share links
+│   │       ├── Editor.tsx
+│   │       ├── CellFormattingModal.tsx
+│   │       ├── Sidebar.tsx
+│   │       ├── FolderView.tsx
+│   │       ├── SharedView.tsx
+│   │       ├── ShareModal.tsx
 │   │       ├── ImportModal.tsx / ExportModal.tsx
-│   │       ├── AssetPickerModal.tsx # folder icon/cover picker
+│   │       ├── AssetPickerModal.tsx
 │   │       ├── SearchModal.tsx
-│   │       └── Logo.tsx
+│   │       └── other folder/asset components
 │   ├── public/favicon.svg
 │   ├── index.html
 │   ├── package.json / package-lock.json
@@ -101,22 +103,25 @@ nota-mvp/
 │   ├── tailwind.config.js
 │   └── postcss.config.js
 ├── Dockerfile
+├── README.md
+├── AGENTS.md
 ├── .dockerignore
 └── .gitignore
 ```
 
 Не редактируйте как source files:
 
-- `web/node_modules/`
-- `web/dist/`
+- `frontend/node_modules/`
+- `frontend/dist/`
+- `backend/web/dist/`
 - `data/`
-- `nota`, `nota.exe` and SQLite `*.db*` files
+- `backend/nota`, `nota`, `*.exe` and SQLite `*.db*` files
 
-`web/dist` is generated, but it must exist before building the Go binary because of `go:embed`.
+`backend/web/dist` is generated by Vite and must exist before building the Go binary because of `go:embed`.
 
 ## 5. Backend API
 
-Routes are registered in `auth.go`.
+Routes are registered in `backend/auth.go`.
 
 ### Auth
 
@@ -178,7 +183,7 @@ Main tables:
 - `assets`: uploaded icon/cover blobs with `kind`, `mime_type`, `filename`, `data`.
 - `shares`: `token`, `page_id`, `permission`, `created_at`.
 
-`main.go` embeds `migrations/*.sql` and applies each migration once in a transaction, recording it in `schema_migrations`.
+`backend/main.go` embeds `migrations/*.sql` and applies each migration once in a transaction, recording it in `schema_migrations`.
 
 For schema changes, add a new numbered migration file rather than modifying an already applied migration. Keep SQL queries parameterized; do not interpolate user-controlled values into SQL strings.
 
@@ -186,12 +191,11 @@ For schema changes, add a new numbered migration file rather than modifying an a
 
 - Functional React components and hooks; no class components.
 - TypeScript strict mode; remove unused imports/variables because the compiler treats them as errors.
-- Styling is primarily Tailwind utility classes. Shared colors/shadows are defined in `web/tailwind.config.js` (`ink`, `muted`, `line`, `canvas`, `shadow-modal`).
+- Styling is primarily Tailwind utility classes. Shared colors/shadows are defined in `frontend/tailwind.config.js`.
 - Icons come from `lucide-react`.
 - UI text is Russian; keep labels and error messages consistent with existing components.
-- `api.ts` is the single frontend API client. Keep it, `types.ts`, Go request structs and Go response structs in sync when changing an endpoint.
+- `frontend/src/api.ts` is the frontend API client. Keep it, `types.ts`, Go request structs and Go response structs in sync when changing an endpoint.
 - `Editor.tsx` owns Tiptap extensions, toolbar state and autosave. `tableFormatting.ts` owns table-specific attributes and conditional formatting.
-- The workspace uses `h-screen`/`min-h-0` layout patterns; preserve scroll behavior when changing layout.
 
 ### Modal positioning rule
 
@@ -205,7 +209,7 @@ createPortal(<Modal />, document.body)
 
 ## 8. Tables and conditional formatting
 
-`web/src/tableFormatting.ts` extends Tiptap table nodes with:
+`frontend/src/tableFormatting.ts` extends Tiptap table nodes with:
 
 - Table attrs: `conditionalRules`, `defaultCellColor`.
 - Cell attrs: `cellColor`, `conditionalColor`, `defaultColor`.
@@ -234,7 +238,7 @@ Supported extensions: `.docx`, `.pdf`, `.md`, `.markdown`, `.html`, `.htm`.
 - Empty files are rejected before the request in the import modal; the backend returns `document file is empty`.
 - DOCX `word/document.xml` limit: 15 MB uncompressed.
 - JSON request bodies use a 1 MB limit through `readJSON`.
-- Uploaded assets have a 10 MB limit in `assets.go`.
+- Uploaded assets have a 10 MB limit in `backend/assets.go`.
 
 Markdown and HTML are parsed through Goldmark and converted to the same `importDoc`/Tiptap-shaped model used by other importers. Goldmark's `extension.Table` is enabled so Markdown tables become Tiptap `table` nodes instead of plain paragraphs.
 
@@ -244,7 +248,7 @@ Markdown does not have a universal native text-alignment property. The implement
 
 ### PDF export
 
-- Fonts are embedded from `assets/*.ttf`; do not replace them with system-dependent font paths.
+- Fonts are embedded from `backend/assets/*.ttf`; do not replace them with system-dependent font paths.
 - Avoid passing empty strings to gopdf wrapping/text APIs; blank lines need explicit vertical advancement.
 - Tables need measured cell widths, wrapping and borders.
 - Code blocks use Noto Sans Mono and a background rectangle.
@@ -267,10 +271,10 @@ DOCX is generated manually as OOXML ZIP/XML, not through an external office suit
 3. Keep API client, TypeScript types and Go JSON models consistent.
 4. Use parameterized SQLite queries and preserve authorization/scope checks on every public share operation.
 5. Treat Tiptap JSON as the canonical document format. Preserve node `attrs`, `marks`, table attributes and existing content when implementing import/export or editor changes.
-6. Build frontend before rebuilding the Go binary; otherwise the embedded `web/dist` can be stale.
+6. Build frontend before rebuilding the Go binary; otherwise the embedded `backend/web/dist` can be stale.
 7. Use a portal for fixed modals inside sticky/transformed containers.
-8. Do not edit generated `dist`, `node_modules`, database or binary files.
-9. Preserve security headers in `auth.go`, HTTP-only session cookies and the distinction between private and public share routes.
+8. Do not edit or commit generated `dist`, `node_modules`, database or binary files.
+9. Preserve security headers in `backend/auth.go`, HTTP-only session cookies and the distinction between private and public share routes.
 10. Do not commit secrets, session tokens, database files or local credentials beyond the existing local MVP bootstrap behavior.
 
 ## 11. Commands and verification
@@ -280,18 +284,20 @@ Run from `/home/smirnovdm/nota-mvp` unless noted otherwise.
 ### Frontend
 
 ```bash
-npm --prefix web ci
-npm --prefix web run dev       # Vite on port 5173; proxies /api to localhost:8080
-npm --prefix web run build     # tsc --noEmit && vite build
-npm --prefix web run preview
+npm --prefix frontend ci
+npm --prefix frontend run dev       # Vite on port 5173; proxies /api to localhost:8080
+npm --prefix frontend run build     # tsc --noEmit && vite build
+npm --prefix frontend run preview
 ```
+
+`vite build` writes production files to `backend/web/dist`.
 
 ### Backend
 
 ```bash
-CGO_ENABLED=0 go build -o nota .
-go run .                       # default ADDR=0.0.0.0:8080, DB_PATH=data/nota.db
-go vet ./...                   # recommended additional static check
+CGO_ENABLED=0 go -C backend build -o nota .
+go -C backend vet ./...
+./backend/nota                       # default ADDR=0.0.0.0:8080, DB_PATH=data/nota.db
 ```
 
 Useful environment variables:
@@ -303,7 +309,7 @@ Useful environment variables:
 Example isolated local run:
 
 ```bash
-DB_PATH=/tmp/nota-dev.db ADDR=127.0.0.1:8081 ./nota
+DB_PATH=/tmp/nota-dev.db ADDR=127.0.0.1:8081 ./backend/nota
 ```
 
 ### Docker
@@ -319,6 +325,6 @@ DB_PATH=/data/nota.db
 
 ### Tests and lint
 
-There is currently no project test suite and no `npm test`, `npm run lint` or standalone `npm run typecheck` script. Type checking is part of `npm --prefix web run build`.
+There is currently no project test suite and no `npm test`, `npm run lint` or standalone `npm run typecheck` script. Type checking is part of `npm --prefix frontend run build`.
 
 For changes, run the available build/check commands and perform focused manual verification: browser editor behavior, API requests, share isolation, and generated PDF/DOCX/MD files where those areas changed.
