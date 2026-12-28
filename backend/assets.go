@@ -165,6 +165,7 @@ func (s *server) uploadAsset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not save image")
 		return
 	}
+	s.info("asset uploaded", "asset_id", id, "kind", kind, "mime_type", mimeType)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id": id, "url": "/api/assets/" + strconv.FormatInt(id, 10), "mime_type": mimeType,
 	})

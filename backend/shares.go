@@ -111,6 +111,7 @@ func (s *server) createShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create share")
 		return
 	}
+	s.info("share created", "page_id", pageID, "permission", request.Permission)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -154,6 +155,7 @@ func (s *server) revokeShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "share not found")
 		return
 	}
+	s.info("share revoked")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -354,6 +356,7 @@ func (s *server) publicShareUpdate(w http.ResponseWriter, r *http.Request) {
 	if updated.ID == item.PageID {
 		updated.ParentID = nil
 	}
+	s.info("shared page updated", "page_id", pageID, "title", updated.Title)
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -436,5 +439,6 @@ func (s *server) publicShareCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create shared page")
 		return
 	}
+	s.info("shared page created", "page_id", id, "parent_id", parentID, "title", created.Title, "is_folder", created.IsFolder)
 	writeJSON(w, http.StatusCreated, created)
 }

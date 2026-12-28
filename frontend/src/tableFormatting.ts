@@ -6,6 +6,7 @@ import Table from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableHeader from '@tiptap/extension-table-header'
 import TableCell from '@tiptap/extension-table-cell'
+import { validColor } from './color'
 
 export type CellRule = {
   id: string
@@ -41,9 +42,13 @@ const cellAttributes = {
   },
 }
 
+function safeColor(value: unknown) {
+  return typeof value === 'string' && validColor(value) ? value : ''
+}
+
 function cellRender(tag: 'td' | 'th') {
   return ({ node, HTMLAttributes }: { node: Node; HTMLAttributes: Record<string, any> }): DOMOutputSpec => {
-    const color = node.attrs.conditionalColor || node.attrs.cellColor || node.attrs.defaultColor
+    const color = safeColor(node.attrs.conditionalColor) || safeColor(node.attrs.cellColor) || safeColor(node.attrs.defaultColor)
     return [tag, mergeAttributes(HTMLAttributes, color ? { style: `background: ${color}` } : {}), 0] as DOMOutputSpec
   }
 }

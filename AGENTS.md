@@ -59,6 +59,9 @@ nota-mvp/
 │   ├── main.go                 # server startup, embedded assets, migration runner
 │   ├── db.go                   # models, default content, JSON helpers, initial admin
 │   ├── auth.go                 # routes, sessions, auth middleware, security headers
+│   ├── content.go              # recursive Tiptap and color validation
+│   ├── logging.go              # structured file/stdout logging
+│   ├── ratelimit.go            # login rate limiting
 │   ├── pages.go                # page/folder CRUD, moving, search, page loading
 │   ├── shares.go               # UUID shares, scoped public read/write APIs
 │   ├── assets.go               # uploaded assets and folder icon/cover validation
@@ -103,6 +106,9 @@ nota-mvp/
 │   ├── tailwind.config.js
 │   └── postcss.config.js
 ├── Dockerfile
+├── docker-compose.yml
+├── deploy/nginx.conf           # example for publication server, not local nginx
+├── .env.example
 ├── README.md
 ├── AGENTS.md
 ├── .dockerignore
@@ -129,9 +135,9 @@ Routes are registered in `backend/auth.go`.
 - `POST /api/auth/logout`
 - `GET /api/auth/me`
 
-Login uses bcrypt password comparison and creates a random session token. The cookie is HTTP-only and SameSite=Lax; `Secure` is enabled when `COOKIE_SECURE=true`.
+Login uses bcrypt password comparison and creates a random session token. The cookie is HTTP-only and SameSite=Strict; `Secure` is enabled when `COOKIE_SECURE=true`.
 
-On an empty database, `ensureAdmin` creates the local initial user `admin` with password `admin123`. This is a local MVP default, not a production secret-management strategy.
+`ensureAdmin` requires `NOTA_ADMIN_PASSWORD` (12–72 bytes) when creating the first user or rotating a legacy default password. It never logs the password. `ALLOWED_ORIGIN` can pin the exact origin accepted by CSRF middleware; otherwise Origin host is compared with Host.
 
 ### Private pages and workspace
 
@@ -275,7 +281,9 @@ DOCX is generated manually as OOXML ZIP/XML, not through an external office suit
 7. Use a portal for fixed modals inside sticky/transformed containers.
 8. Do not edit or commit generated `dist`, `node_modules`, database or binary files.
 9. Preserve security headers in `backend/auth.go`, HTTP-only session cookies and the distinction between private and public share routes.
-10. Do not commit secrets, session tokens, database files or local credentials beyond the existing local MVP bootstrap behavior.
+10. Do not commit secrets, session tokens, database files, `.env`, certificates or local credentials. Use `NOTA_ADMIN_PASSWORD` for bootstrap and rotation.
+
+`backend/auth.go` also enforces same-origin/CSRF checks for unsafe methods and login rate limiting. `backend/content.go` validates color attrs, conditional rules and nesting depth on every content write; `frontend/src/color.ts` repeats the color allowlist for render-time sanitization. `backend/export.go` escapes Markdown text and clamps heading attrs.
 
 ## 11. Commands and verification
 
@@ -305,8 +313,12 @@ Useful environment variables:
 - `ADDR` — listen address, default `0.0.0.0:8080`.
 - `DB_PATH` — SQLite path, default `data/nota.db`.
 - `COOKIE_SECURE=true` — add `Secure` to the session cookie.
+- `NOTA_ADMIN_PASSWORD` — required for first-admin creation and legacy default-password rotation; 12–72 bytes.
+- `ALLOWED_ORIGIN` — exact allowed origin for CSRF checks; optional when Host comparison is sufficient.
+- `LOG_LEVEL` — `debug`, `info`, `warn` or `error`; default `info`.
+- `LOG_DIR` — log directory; default `logs`, Docker `/opt/nota/logs`.
 
-Example isolated local run:
+Example isolated local run (export the variables first):
 
 ```bash
 DB_PATH=/tmp/nota-dev.db ADDR=127.0.0.1:8081 ./backend/nota
@@ -318,10 +330,15 @@ The multi-stage `Dockerfile` builds frontend and backend, then runs as non-root 
 
 ```text
 ADDR=0.0.0.0:8080
-DB_PATH=/data/nota.db
+DB_PATH=/opt/nota/data/nota.db
+LOG_DIR=/opt/nota/logs
 ```
 
-`/data` is a volume.
+`docker-compose.yml` reads `.env`, mounts the absolute host project root as `/opt/nota:/opt/nota`, and publishes `8080` only on `127.0.0.1` for a host nginx. The container root contains `backend`, `frontend`, `data` and `logs`; separate DB/log volumes are not used. `deploy/nginx.conf` is an example for the publication nginx server; do not apply it to the local nginx automatically. Host nginx does not use Docker volumes.
+
+### Logging
+
+`backend/logging.go` writes JSON logs to stdout, `nota.log` and `nota-error.log`. `LOG_LEVEL=debug` enables debug records; info is the default. Docker uses `/opt/nota/logs`, and Compose mounts the absolute host project root as `/opt/nota:/opt/nota`; host logs are in `/opt/nota/logs` (or `logs/` inside another absolute project root). The container user is UID/GID `10001`, so host `data` and `logs` must be writable by that user. Do not log passwords, session tokens or document contents.
 
 ### Tests and lint
 

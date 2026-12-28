@@ -4,10 +4,7 @@ import type { Editor } from '@tiptap/core'
 import { Plus, Trash2, X } from 'lucide-react'
 import { applyConditionalFormatting, cellColorPresets, newCellRule } from '../tableFormatting'
 import type { CellRule } from '../tableFormatting'
-
-function validColor(value: string) {
-  return value === '' || !/(url\s*\(|expression|javascript:|<|>|;)/i.test(value)
-}
+import { validColor } from '../color'
 
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (

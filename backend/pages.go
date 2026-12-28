@@ -169,6 +169,7 @@ func (s *server) createPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create page")
 		return
 	}
+	s.info("page created", "page_id", id, "title", item.Title, "is_folder", item.IsFolder)
 	writeJSON(w, http.StatusCreated, item)
 }
 
@@ -285,6 +286,7 @@ func (s *server) updatePage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not update page")
 		return
 	}
+	s.info("page updated", "page_id", id, "title", item.Title, "parent_changed", parentChanged)
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -331,6 +333,7 @@ func (s *server) deletePage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "page not found")
 		return
 	}
+	s.info("page deleted", "page_id", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

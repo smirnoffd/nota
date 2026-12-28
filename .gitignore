@@ -9,3 +9,12 @@ nota
 *.db-shm
 *.db-wal
 *.swp
+.env
+.env.*
+!.env.example
+deploy/certs/
+*.pem
+*.key
+logs/
+*.log
+*.log.*

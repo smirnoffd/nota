@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"mime"
 	"net/http"
 	"strings"
@@ -59,6 +60,7 @@ func (s *server) exportPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.info("document exported", "page_id", id, "format", format)
 	filename := exportFilename(item.Title, extension)
 	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
 	if disposition == "" {
@@ -77,7 +79,7 @@ func exportFilename(title, extension string) string {
 		title = "document"
 	}
 	title = strings.Map(func(value rune) rune {
-		if value == '/' || value == '\\' || value == 0 {
+		if value == '/' || value == '\\' || value < 0x20 || value == 0x7f {
 			return '-'
 		}
 		return value
@@ -118,7 +120,7 @@ func markdownBlock(node importNode) string {
 	case "orderedList":
 		return markdownList(node, true)
 	case "codeBlock":
-		return "```\n" + importNodeText(node) + "\n```"
+		return markdownCodeBlock(importNodeText(node))
 	case "blockquote":
 		text := exportMarkdown(importDoc{Type: "doc", Content: node.Content})
 		lines := strings.Split(strings.TrimSpace(text), "\n")
@@ -151,21 +153,74 @@ func markdownInline(nodes []importNode) string {
 }
 
 func markdownMarkedText(text string, marks []importMark) string {
+	hasCode := false
+	for _, mark := range marks {
+		if mark.Type == "code" {
+			hasCode = true
+			break
+		}
+	}
+	escaped := escapeMarkdownText(text)
+	if hasCode {
+		escaped = "<code>" + html.EscapeString(text) + "</code>"
+	}
 	for _, mark := range marks {
 		switch mark.Type {
 		case "bold":
-			text = "**" + text + "**"
+			escaped = "**" + escaped + "**"
 		case "italic":
-			text = "*" + text + "*"
+			escaped = "*" + escaped + "*"
 		case "strike":
-			text = "~~" + text + "~~"
+			escaped = "~~" + escaped + "~~"
 		case "underline":
-			text = "<u>" + text + "</u>"
-		case "code":
-			text = "`" + text + "`"
+			escaped = "<u>" + escaped + "</u>"
 		}
 	}
-	return text
+	return escaped
+}
+
+func escapeMarkdownText(text string) string {
+	var result strings.Builder
+	for _, r := range text {
+		switch r {
+		case '&':
+			result.WriteString("&amp;")
+		case '<':
+			result.WriteString("&lt;")
+		case '>':
+			result.WriteString("&gt;")
+		case 34:
+			result.WriteString("&quot;")
+		case 39:
+			result.WriteString("&#39;")
+		case '\\', '`', '*', '_', '[', ']', '{', '}', '(', ')', '#', '+', '-', '.', '!', '|', '~':
+			result.WriteRune('\\')
+			result.WriteRune(r)
+		default:
+			result.WriteRune(r)
+		}
+	}
+	return result.String()
+}
+
+func markdownCodeBlock(text string) string {
+	longest := 0
+	current := 0
+	for _, r := range text {
+		if r == '`' {
+			current++
+			if current > longest {
+				longest = current
+			}
+		} else {
+			current = 0
+		}
+	}
+	if longest > 20 {
+		return "<pre><code>" + html.EscapeString(text) + "</code></pre>"
+	}
+	fence := strings.Repeat("`", longest+3)
+	return fence + "\n" + text + "\n" + fence
 }
 
 func markdownList(node importNode, ordered bool) string {
@@ -185,7 +240,7 @@ func markdownTable(node importNode) string {
 	for _, row := range node.Content {
 		cells := make([]string, 0)
 		for _, cell := range row.Content {
-			text := strings.ReplaceAll(markdownInline(cell.Content), "|", "\\|")
+			text := markdownInline(cell.Content)
 			text = strings.ReplaceAll(text, "\n", " ")
 			cells = append(cells, text)
 		}
@@ -208,19 +263,32 @@ func importNodeAlignment(node importNode) string {
 		return ""
 	}
 	alignment, _ := node.Attrs["textAlign"].(string)
-	return alignment
+	switch alignment {
+	case "left", "center", "right", "justify":
+		return alignment
+	default:
+		return ""
+	}
 }
 
 func importNodeLevel(node importNode) int {
-	if node.Attrs != nil {
-		switch level := node.Attrs["level"].(type) {
-		case float64:
-			return int(level)
-		case int:
-			return level
-		}
+	if node.Attrs == nil {
+		return 1
 	}
-	return 1
+	level := 1
+	switch value := node.Attrs["level"].(type) {
+	case float64:
+		level = int(value)
+	case int:
+		level = value
+	}
+	if level < 1 {
+		return 1
+	}
+	if level > 3 {
+		return 3
+	}
+	return level
 }
 
 func importNodeText(node importNode) string {

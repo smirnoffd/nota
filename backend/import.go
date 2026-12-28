@@ -158,6 +158,7 @@ func (s *server) importFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not import document")
 		return
 	}
+	s.info("document imported", "page_id", id, "filename", filepath.Base(header.Filename), "format", extension)
 	writeJSON(w, http.StatusCreated, item)
 }
 

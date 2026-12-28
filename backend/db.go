@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -37,15 +39,60 @@ func ensureAdmin(ctx context.Context, db *sql.DB) error {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&count); err != nil {
 		return err
 	}
-	if count > 0 {
+	if count == 0 {
+		password := os.Getenv("NOTA_ADMIN_PASSWORD")
+		if err := validateAdminPassword(password); err != nil {
+			return err
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if err != nil {
+			return err
+		}
+		_, err = db.ExecContext(ctx, "INSERT INTO users(username, password_hash) VALUES (?, ?)", "admin", string(hash))
+		return err
+	}
+
+	var passwordHash string
+	err := db.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE username = ?", "admin").Scan(&passwordHash)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, "INSERT INTO users(username, password_hash) VALUES (?, ?)", "admin", string(hash))
+	if bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte("admin123")) != nil {
+		return nil
+	}
+
+	password := os.Getenv("NOTA_ADMIN_PASSWORD")
+	if password == "" {
+		return errors.New("legacy default admin password detected; set NOTA_ADMIN_PASSWORD to a strong password")
+	}
+	if err := validateAdminPassword(password); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE users SET password_hash = ? WHERE username = ?", string(hash), "admin"); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "DELETE FROM sessions")
 	return err
+}
+
+func validateAdminPassword(password string) error {
+	if len(password) < 12 {
+		return errors.New("NOTA_ADMIN_PASSWORD must contain at least 12 characters")
+	}
+	if len(password) > 72 {
+		return errors.New("NOTA_ADMIN_PASSWORD must contain at most 72 bytes")
+	}
+	if password == "admin123" {
+		return errors.New("NOTA_ADMIN_PASSWORD cannot be the legacy default password")
+	}
+	return nil
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
@@ -62,11 +109,16 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		return
+		slog.Error("could not encode response", "error", err)
 	}
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
+	if status >= 500 {
+		slog.Error("request failed", "status", status, "error", message)
+	} else {
+		slog.Debug("request rejected", "status", status, "error", message)
+	}
 	writeJSON(w, status, map[string]string{"error": message})
 }
 
@@ -104,7 +156,7 @@ func validateContent(content json.RawMessage) error {
 	if object["type"] != "doc" {
 		return errors.New("content must have type doc")
 	}
-	return nil
+	return validateTiptapValue(value, 0)
 }
 
 func extractText(content string) string {

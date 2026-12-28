@@ -1,0 +1,20 @@
+services:
+  nota:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ADDR: 0.0.0.0:8080
+      DB_PATH: /opt/nota/data/nota.db
+      LOG_DIR: /opt/nota/logs
+    working_dir: /opt/nota
+    volumes:
+      - /opt/nota:/opt/nota
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

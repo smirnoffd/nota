@@ -15,11 +15,10 @@ RUN CGO_ENABLED=0 go build -o /nota .
 
 FROM alpine:3.21
 RUN adduser -D -H -u 10001 nota
-WORKDIR /app
+WORKDIR /opt/nota
 COPY --from=backend /nota /usr/local/bin/nota
-RUN mkdir -p /data && chown nota:nota /data
-ENV ADDR=0.0.0.0:8080 DB_PATH=/data/nota.db
+RUN mkdir -p /opt/nota/data /opt/nota/logs && chown -R nota:nota /opt/nota/data /opt/nota/logs
+ENV ADDR=0.0.0.0:8080 DB_PATH=/opt/nota/data/nota.db LOG_DIR=/opt/nota/logs LOG_LEVEL=info
 EXPOSE 8080
-VOLUME ["/data"]
 USER nota
 ENTRYPOINT ["nota"]

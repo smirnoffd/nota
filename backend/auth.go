@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ func (s *server) routes() http.Handler {
 		writeError(w, http.StatusNotFound, "API route not found")
 	}))
 	mux.Handle("/", spaHandler())
-	return securityHeaders(mux)
+	return securityHeaders(sameOrigin(mux))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -48,7 +49,38 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodDelete {
+			if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+				writeError(w, http.StatusForbidden, "cross-site request blocked")
+				return
+			}
+			origin := r.Header.Get("Origin")
+			if origin != "" {
+				allowedOrigin := strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/")
+				if allowedOrigin != "" {
+					if origin != allowedOrigin {
+						writeError(w, http.StatusForbidden, "origin not allowed")
+						return
+					}
+				} else {
+					parsed, err := url.Parse(origin)
+					if err != nil || !strings.EqualFold(parsed.Host, r.Host) {
+						writeError(w, http.StatusForbidden, "origin not allowed")
+						return
+					}
+				}
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -87,6 +119,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Username = strings.TrimSpace(request.Username)
+	rateKey := loginRateKey(request.Username, r.RemoteAddr)
+	if !s.loginLimiter.allow(rateKey) {
+		s.warn("login rate limited", "username", request.Username, "remote_addr", r.RemoteAddr)
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "too many login attempts")
+		return
+	}
 	if request.Username == "" || request.Password == "" {
 		writeError(w, http.StatusBadRequest, "username and password are required")
 		return
@@ -96,6 +135,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	var passwordHash string
 	err := s.db.QueryRowContext(r.Context(), "SELECT id, username, password_hash FROM users WHERE username = ?", request.Username).Scan(&stored.ID, &stored.Username, &passwordHash)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(request.Password)) != nil {
+		s.warn("login failed", "username", request.Username, "remote_addr", r.RemoteAddr)
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
@@ -107,10 +147,16 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := hex.EncodeToString(tokenBytes)
 	expiresAt := time.Now().Add(7 * 24 * time.Hour)
+	if _, err := s.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE expires_at <= ?", time.Now().Unix()); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not clean sessions")
+		return
+	}
 	if _, err := s.db.ExecContext(r.Context(), "INSERT INTO sessions(token, user_id, expires_at) VALUES (?, ?, ?)", token, stored.ID, expiresAt.Unix()); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not create session")
 		return
 	}
+	s.loginLimiter.reset(rateKey)
+	s.info("user logged in", "user_id", stored.ID, "username", stored.Username, "remote_addr", r.RemoteAddr)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
@@ -119,12 +165,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   int((7 * 24 * time.Hour).Seconds()),
 		HttpOnly: true,
 		Secure:   os.Getenv("COOKIE_SECURE") == "true",
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 	})
 	writeJSON(w, http.StatusOK, stored)
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	s.info("user logged out", "remote_addr", r.RemoteAddr)
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		_, _ = s.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token = ?", cookie.Value)
 	}
@@ -135,7 +182,8 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Unix(1, 0),
 		MaxAge:   -1,
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		Secure:   os.Getenv("COOKIE_SECURE") == "true",
+		SameSite: http.SameSiteStrictMode,
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

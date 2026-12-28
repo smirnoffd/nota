@@ -7,3 +7,11 @@ backend/nota
 nota
 *.exe
 *.swp
+.env
+.env.*
+deploy/certs
+*.pem
+*.key
+logs
+*.log
+*.log.*

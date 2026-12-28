@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"log"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,20 +24,41 @@ var migrationFiles embed.FS
 var staticFiles embed.FS
 
 type server struct {
-	db *sql.DB
+	db           *sql.DB
+	logger       *slog.Logger
+	loginLimiter *loginRateLimiter
 }
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() (returnErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	logger, closeLogs, err := setupLogging()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeLogs() }()
+	defer func() {
+		if returnErr != nil {
+			logger.Error("application failed", "error", returnErr)
+		}
+	}()
+	slog.SetDefault(logger)
+
 	db, err := openDatabase(ctx)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer db.Close()
 
-	s := &server{db: db}
+	s := &server{db: db, logger: logger, loginLimiter: newLoginRateLimiter()}
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = "0.0.0.0:8080"
@@ -45,20 +68,36 @@ func main() {
 		Addr:              addr,
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 
+	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("Nota listening on %s", addr)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal(err)
+		logger.Info("starting HTTP server", "addr", addr)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+			return
 		}
+		serverErr <- nil
 	}()
 
-	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("server shutdown: %v", err)
+	select {
+	case <-ctx.Done():
+		logger.Info("application stopping")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			return err
+		}
+		return nil
+	case err := <-serverErr:
+		if err != nil {
+			return err
+		}
+		return nil
 	}
 }
 
