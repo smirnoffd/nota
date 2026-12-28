@@ -38,7 +38,7 @@ export default function RenameModal({ page, onClose, onSaved }: RenameModalProps
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/25 px-4 backdrop-blur-sm" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-line bg-white p-6 shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-line bg-white p-6 shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">Переименовать {page.is_folder ? 'папку' : 'страницу'}</h2>

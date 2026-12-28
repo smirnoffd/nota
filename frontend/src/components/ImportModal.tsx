@@ -42,7 +42,7 @@ export default function ImportModal({ folders, defaultParentId, onClose, onImpor
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/25 px-4 backdrop-blur-sm" onMouseDown={onClose}>
-      <form onSubmit={submit} className="w-full max-w-lg rounded-xl border border-line bg-white shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
+      <form onSubmit={submit} className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-white shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <div className="flex items-center gap-2"><FileUp size={19} className="text-neutral-400" /><h2 className="text-lg font-semibold">Импорт документа</h2></div>
           <button type="button" onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100" aria-label="Закрыть"><X size={19} /></button>

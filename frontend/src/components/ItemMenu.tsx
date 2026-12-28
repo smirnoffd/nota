@@ -40,7 +40,7 @@ export default function ItemMenu({ page, onAction }: ItemMenuProps) {
     if (!open && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect()
       const width = 192
-      const height = 218
+      const height = window.innerWidth < 768 ? 260 : 218
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
       const top = rect.bottom + height + 8 > window.innerHeight ? Math.max(8, rect.top - height - 4) : rect.bottom + 4
       setPosition({ left, top })
@@ -53,11 +53,11 @@ export default function ItemMenu({ page, onAction }: ItemMenuProps) {
     onAction(action, page)
   }
 
-  const itemClass = 'flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+  const itemClass = 'flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 md:min-h-0 md:py-2 md:text-xs'
 
   return (
     <>
-      <button ref={buttonRef} type="button" title="Действия" aria-label="Действия" aria-expanded={open} onClick={toggle} className="flex h-6 w-6 items-center justify-center rounded text-neutral-400 hover:bg-white hover:text-neutral-800">
+      <button ref={buttonRef} type="button" title="Действия" aria-label="Действия" aria-expanded={open} onClick={toggle} className="flex h-11 w-11 items-center justify-center rounded text-neutral-400 hover:bg-white hover:text-neutral-800 md:h-6 md:w-6">
         <MoreHorizontal size={15} />
       </button>
       {open && createPortal(

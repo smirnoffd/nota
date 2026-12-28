@@ -218,3 +218,38 @@ select {
 ::selection {
   background: #e5e5e5;
 }
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.overflow-x-auto,
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  input.title-input {
+    font-size: 1.5rem !important;
+  }
+
+  .prose-mirror {
+    min-height: 50dvh;
+  }
+}

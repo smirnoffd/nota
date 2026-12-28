@@ -15,7 +15,7 @@ type TrashModalProps = {
 export default function TrashModal({ items, loading, busy, onClose, onRestore, onDelete }: TrashModalProps) {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/25 px-4 backdrop-blur-sm" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line bg-white shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line bg-white shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <div className="flex items-center gap-2"><Trash2 size={19} className="text-neutral-400" /><h2 className="text-lg font-semibold">Корзина</h2></div>
           <button type="button" onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100" aria-label="Закрыть"><X size={19} /></button>

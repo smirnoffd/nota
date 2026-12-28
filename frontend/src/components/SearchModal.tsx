@@ -49,7 +49,7 @@ export default function SearchModal({ onClose, onSelect }: SearchModalProps) {
   }, [query])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-neutral-900/20 px-4 pt-24 backdrop-blur-sm" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-neutral-900/20 px-4 pt-4 backdrop-blur-sm sm:pt-24" onMouseDown={onClose}>
       <div className="w-full max-w-xl overflow-hidden rounded-xl border border-line bg-white shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-line px-4">
           <Search size={19} className="text-neutral-400" />

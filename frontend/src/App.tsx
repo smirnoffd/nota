@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ChevronRight, Download, FileText, Folder, FolderPlus, Image, Loader2, Plus, Search, Share2, Smile, Trash2, Upload, X } from 'lucide-react'
+import { ChevronRight, Download, FileText, Folder, FolderPlus, Image, Loader2, Menu, Plus, Search, Share2, Smile, Trash2, Upload, X } from 'lucide-react'
 import { api } from './api'
 import type { AssetSelection } from './assetData'
 import AssetPickerModal from './components/AssetPickerModal'
@@ -13,6 +13,7 @@ import FolderView from './components/FolderView'
 import ImportModal from './components/ImportModal'
 import type { ItemAction } from './components/ItemMenu'
 import Logo from './components/Logo'
+import MobileHeaderMenu from './components/MobileHeaderMenu'
 import MoveModal from './components/MoveModal'
 import RenameModal from './components/RenameModal'
 import SearchModal from './components/SearchModal'
@@ -92,6 +93,7 @@ function WorkspaceApp() {
   const [titleDraft, setTitleDraft] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const [coverPickerOpen, setCoverPickerOpen] = useState(false)
@@ -153,6 +155,7 @@ function WorkspaceApp() {
       setSelected(null)
       setTrashed([])
       setTrashOpen(false)
+      setSidebarOpen(false)
     }
   }, [user, initializeWorkspace])
 
@@ -186,10 +189,12 @@ function WorkspaceApp() {
       setPages([])
       setTrashed([])
       setTrashOpen(false)
+      setSidebarOpen(false)
     }
   }
 
   const handleSelect = async (id: number) => {
+    setSidebarOpen(false)
     try {
       await selectPage(id)
       setError('')
@@ -199,6 +204,7 @@ function WorkspaceApp() {
   }
 
   const handleCreate = async (parentId: number | null) => {
+    setSidebarOpen(false)
     setBusy(true)
     setError('')
     try {
@@ -213,6 +219,7 @@ function WorkspaceApp() {
   }
 
   const handleCreateFolder = async (parentId: number | null) => {
+    setSidebarOpen(false)
     setBusy(true)
     setError('')
     try {
@@ -289,6 +296,7 @@ function WorkspaceApp() {
   }
 
   const handleItemAction = (action: ItemAction, item: PageSummary) => {
+    setSidebarOpen(false)
     if (action === 'copy') void handleCopy(item)
     if (action === 'share') setShareItem(item)
     if (action === 'rename') setRenameItem(item)
@@ -311,6 +319,7 @@ function WorkspaceApp() {
   }
 
   const handleTrashOpen = async () => {
+    setSidebarOpen(false)
     setTrashOpen(true)
     setTrashLoading(true)
     setError('')
@@ -399,11 +408,13 @@ function WorkspaceApp() {
   if (!user) return <Login onLogin={handleLogin} />
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-ink">
+    <div className="flex h-screen overflow-hidden bg-canvas text-ink" style={{ height: '100dvh' }}>
       <Sidebar
         pages={pages}
         selectedId={selected?.id}
         username={user.username}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
         onSelect={(id) => void handleSelect(id)}
         onCreate={(id) => void handleCreate(id)}
         onCreateFolder={(id) => void handleCreateFolder(id)}
@@ -411,9 +422,10 @@ function WorkspaceApp() {
         onOpenTrash={() => void handleTrashOpen()}
         onLogout={() => void handleLogout()}
       />
-      <main className="flex min-w-0 flex-1 flex-col bg-white">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-white px-5">
-          <div className="flex min-w-0 items-center gap-1 text-sm text-neutral-400">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white pb-[env(safe-area-inset-bottom)]">
+        <header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-line bg-white px-3 py-2 md:h-16 md:gap-4 md:px-5 md:py-0">
+          <button type="button" onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 md:hidden" aria-label="Открыть меню"><Menu size={20} /></button>
+          <div className="hidden min-w-0 flex-1 items-center gap-1 text-sm text-neutral-400 md:flex">
             <span className="shrink-0">Документы</span>
             {breadcrumbs.map((item, index) => (
               <span key={item.id} className="flex min-w-0 items-center gap-1">
@@ -422,28 +434,43 @@ function WorkspaceApp() {
               </span>
             ))}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {selected && <button type="button" onClick={() => setShareItem(selected)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Share2 size={15} /><span className="hidden sm:inline">Доступ</span></button>}
-            {selected && !selected.is_folder && <button type="button" onClick={() => setExportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Download size={15} /><span className="hidden sm:inline">Экспорт</span></button>}
-            <button type="button" onClick={() => setImportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Upload size={15} /><span className="hidden sm:inline">Импорт</span></button>
+          <div className="min-w-0 flex-1 md:hidden">
+            <div className="truncate text-sm font-medium text-neutral-800">{selected?.title ?? 'Nota'}</div>
+            <div className="mt-0.5 text-[11px] text-neutral-400">{selected?.is_folder ? 'Папка' : selected ? 'Страница' : 'База знаний'}</div>
+          </div>
+          <div className="hidden shrink-0 items-center gap-1 md:flex">
+            {selected && <button type="button" onClick={() => setShareItem(selected)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Share2 size={15} /><span className="hidden lg:inline">Доступ</span></button>}
+            {selected && !selected.is_folder && <button type="button" onClick={() => setExportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Download size={15} /><span className="hidden lg:inline">Экспорт</span></button>}
+            <button type="button" onClick={() => setImportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Upload size={15} /><span className="hidden lg:inline">Импорт</span></button>
             <button type="button" onClick={() => setSearchOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50">
               <Search size={15} />
-              <span className="hidden sm:inline">Поиск</span>
-              <kbd className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-neutral-400 md:inline">Ctrl K</kbd>
+              <span className="hidden lg:inline">Поиск</span>
+              <kbd className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-neutral-400 lg:inline">Ctrl K</kbd>
             </button>
             {selected && <>
               <button type="button" title={selected.is_folder ? 'Переместить папку' : 'Переместить страницу'} onClick={() => setMoveItem(selected)} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-800"><Folder size={17} /></button>
               <button type="button" title={selected.is_folder ? 'Удалить папку' : 'Удалить страницу'} onClick={() => setDeleteItem(selected)} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={17} /></button>
             </>}
           </div>
+          <div className="flex shrink-0 items-center gap-1 md:hidden">
+            <button type="button" onClick={() => setSearchOpen(true)} className="flex h-11 w-11 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100" aria-label="Поиск"><Search size={19} /></button>
+            <MobileHeaderMenu
+              page={selected}
+              onShare={() => { if (selected) setShareItem(selected) }}
+              onExport={() => { if (selected) setExportOpen(true) }}
+              onImport={() => setImportOpen(true)}
+              onMove={() => { if (selected) setMoveItem(selected) }}
+              onDelete={() => { if (selected) setDeleteItem(selected) }}
+            />
+          </div>
         </header>
 
         {selected ? (
           <section className="flex min-h-0 flex-1 flex-col">
-            <div className={`relative shrink-0 overflow-hidden border-b ${hasFolderCover ? 'min-h-[240px] border-transparent' : 'border-line bg-white'}`}>
+            <div className={`relative shrink-0 overflow-hidden border-b ${hasFolderCover ? 'min-h-[200px] border-transparent sm:min-h-[240px]' : 'border-line bg-white'}`}>
               {selected.is_folder && <FolderCover page={selected} />}
-              <div className={`relative mx-auto max-w-3xl px-6 pb-5 pt-7 sm:px-8 ${hasFolderCover ? 'flex min-h-[240px] flex-col justify-end text-white' : ''}`}>
-                <div className="flex items-center gap-3">
+              <div className={`relative mx-auto max-w-3xl px-4 pb-5 pt-5 sm:px-8 sm:pt-7 ${hasFolderCover ? 'flex min-h-[200px] flex-col justify-end text-white sm:min-h-[240px]' : ''}`}>
+                <div className="flex items-center gap-2 sm:gap-3">
                   {selected.is_folder && <FolderIcon page={selected} size={36} className={`shrink-0 ${hasFolderCover ? 'text-white/80' : 'text-neutral-400'}`} />}
                   <input
                   value={titleDraft}
@@ -451,7 +478,7 @@ function WorkspaceApp() {
                   onBlur={() => void saveTitle()}
                   onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
                   placeholder={selected.is_folder ? 'Название папки' : 'Название страницы'}
-                  className={`w-full min-w-0 flex-1 bg-transparent text-3xl font-semibold tracking-tight outline-none ${hasFolderCover ? 'text-white placeholder:text-white/60' : 'placeholder:text-neutral-300'}`}
+                  className={`title-input w-full min-w-0 flex-1 bg-transparent text-2xl font-semibold tracking-tight outline-none sm:text-3xl ${hasFolderCover ? 'text-white placeholder:text-white/60' : 'placeholder:text-neutral-300'}`}
                   />
                 </div>
                 <div className={`mt-3 flex flex-wrap items-center justify-between gap-3 text-xs ${hasFolderCover ? 'text-white/70' : 'text-neutral-400'}`}>
@@ -487,7 +514,7 @@ function WorkspaceApp() {
             <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-canvas text-neutral-400"><FileText size={25} /></div>
             <h2 className="text-lg font-semibold">Здесь появятся ваши документы</h2>
             <p className="mt-2 max-w-sm text-sm leading-6 text-neutral-400">Создайте страницу, добавляйте вложенные документы и находите их через поиск.</p>
-            <div className="mt-6 flex gap-2">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
               <button type="button" onClick={() => void handleCreate(null)} className="flex items-center gap-2 rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-700"><Plus size={16} /> Создать страницу</button>
               <button type="button" onClick={() => void handleCreateFolder(null)} className="flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50"><FolderPlus size={16} /> Создать папку</button>
             </div>
@@ -545,7 +572,7 @@ function WorkspaceApp() {
         onClose={() => setPermanentDeleteItem(null)}
       />}
       {error && (
-        <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-lg bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
+        <div className="fixed bottom-5 left-1/2 z-[90] flex w-[calc(100%_-_1.5rem)] max-w-lg -translate-x-1/2 items-center gap-3 rounded-lg bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
           <span>{error}</span>
           <button type="button" onClick={() => setError('')} aria-label="Закрыть"><X size={15} /></button>
         </div>

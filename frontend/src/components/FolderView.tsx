@@ -13,15 +13,15 @@ type FolderViewProps = {
 export default function FolderView({ items, onSelect, onCreatePage, onCreateFolder, readOnly = false }: FolderViewProps) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-white">
-      <div className="mx-auto max-w-3xl px-6 py-8 sm:px-8">
+      <div className="mx-auto max-w-3xl px-4 py-5 sm:px-8 sm:py-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-neutral-800">Содержимое папки</h2>
             <p className="mt-1 text-xs text-neutral-400">{items.length} {items.length === 1 ? 'элемент' : 'элементов'}</p>
           </div>
           {!readOnly && <div className="flex gap-2">
-            <button type="button" onClick={onCreatePage} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-50"><Plus size={14} /> Страница</button>
-            <button type="button" onClick={onCreateFolder} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-50"><FolderPlus size={14} /> Подпапка</button>
+            <button type="button" onClick={onCreatePage} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-50"><Plus size={14} /> Страница</button>
+            <button type="button" onClick={onCreateFolder} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-50"><FolderPlus size={14} /> Подпапка</button>
           </div>}
         </div>
         {items.length === 0 ? (
@@ -33,7 +33,7 @@ export default function FolderView({ items, onSelect, onCreatePage, onCreateFold
         ) : (
           <div className="overflow-hidden rounded-xl border border-line">
             {items.map((item) => (
-              <button type="button" key={item.id} onClick={() => onSelect(item.id)} className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0 hover:bg-neutral-50">
+              <button type="button" key={item.id} onClick={() => onSelect(item.id)} className="flex w-full items-center gap-3 border-b border-line px-3 py-3 text-left last:border-b-0 hover:bg-neutral-50 sm:px-4 sm:py-3.5">
                 <FolderIcon page={item} size={18} className="shrink-0 text-neutral-400" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-neutral-700">{item.title}</span>

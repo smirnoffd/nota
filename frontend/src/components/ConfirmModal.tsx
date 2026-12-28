@@ -22,7 +22,7 @@ export default function ConfirmModal({ title, description, confirmLabel, busy = 
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-neutral-900/25 px-4 backdrop-blur-sm" onMouseDown={() => { if (!busy) onClose() }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="w-full max-w-md rounded-xl border border-line bg-white p-6 shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-line bg-white p-6 shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600"><AlertTriangle size={20} /></div>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100" aria-label="Закрыть"><X size={18} /></button>

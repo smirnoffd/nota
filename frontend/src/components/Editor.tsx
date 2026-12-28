@@ -63,7 +63,7 @@ function ToolButton({ label, active = false, disabled = false, onClick, children
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-neutral-200 text-neutral-900' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'}`}
+      className={`flex h-11 w-11 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:w-8 ${active ? 'bg-neutral-200 text-neutral-900' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'}`}
     >
       {children}
     </button>
@@ -82,7 +82,7 @@ function Toolbar({ editor, saveState }: { editor: Editor; saveState: SaveState }
   }
   return (
     <div className="sticky top-0 z-10 border-b border-line bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-3xl items-center gap-1 overflow-x-auto px-6 py-3 sm:px-8">
+      <div className="mx-auto flex max-w-3xl items-center gap-1 overflow-x-auto px-3 py-2 sm:px-8 sm:py-3">
         <ToolButton label="Заголовок 1" active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
           <Heading1 size={17} />
         </ToolButton>
@@ -160,9 +160,9 @@ function Toolbar({ editor, saveState }: { editor: Editor; saveState: SaveState }
         <ToolButton label="Повторить" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>
           <Redo2 size={17} />
         </ToolButton>
-        <span className={`ml-auto whitespace-nowrap pl-4 text-xs ${saveState === 'error' ? 'text-red-600' : 'text-neutral-400'}`}>{status}</span>
+        <span className={`ml-auto hidden whitespace-nowrap pl-4 text-xs sm:inline ${saveState === 'error' ? 'text-red-600' : 'text-neutral-400'}`}>{status}</span>
       </div>
-      {tableMenuOpen && <div className="absolute right-4 top-14 z-30 w-64 rounded-xl border border-line bg-white p-4 shadow-modal">
+      {tableMenuOpen && <div className="absolute left-3 right-3 top-14 z-30 rounded-xl border border-line bg-white p-4 shadow-modal sm:left-auto sm:right-4 sm:w-64">
         <div className="mb-3 text-sm font-semibold text-neutral-800">Размер таблицы</div>
         <div className="grid grid-cols-2 gap-3">
           <label className="text-xs font-medium text-neutral-600">Строк
@@ -277,7 +277,7 @@ export default function DocumentEditor({ page, onSave, onContentChange, readOnly
     <div className="flex min-h-0 flex-1 flex-col bg-white">
       {!readOnly && <Toolbar editor={editor} saveState={saveState} />}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <EditorContent editor={editor} className="mx-auto min-h-full w-full max-w-3xl px-6 py-10 sm:px-8" />
+        <EditorContent editor={editor} className="mx-auto min-h-full w-full max-w-3xl px-4 py-6 sm:px-8 sm:py-10" />
       </div>
     </div>
   )

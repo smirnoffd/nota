@@ -99,7 +99,7 @@ nota-mvp/
 │   │       ├── AssetPickerModal.tsx
 │   │       ├── SearchModal.tsx
 │   │       └── other folder/asset components
-│   ├── public/favicon.svg
+│   ├── public/                # favicon, PWA manifest, service worker and icons
 │   ├── index.html
 │   ├── package.json / package-lock.json
 │   ├── vite.config.ts
@@ -219,6 +219,12 @@ createPortal(<Modal />, document.body)
 ```
 
 `CellFormattingModal.tsx` already uses this pattern. Use it for new modals rendered inside the editor toolbar or another transformed/sticky container.
+
+### Mobile and PWA
+
+The workspace and shared viewer use a mobile drawer below `md`, `100dvh` for the app height and safe-area padding for iOS. Touch targets are at least 44 px on small screens. Mobile text inputs use 16 px to avoid iOS focus zoom; title inputs keep their larger size through `.title-input`.
+
+`frontend/public/manifest.webmanifest`, `sw.js` and PNG icons provide home-screen installation. `main.tsx` registers the service worker only in production builds. The worker caches the static shell but never caches `/api/` requests or session data. iOS installation is Safari → Share → Add to Home Screen; HTTPS is required outside localhost.
 
 ## 8. Tables and conditional formatting
 
