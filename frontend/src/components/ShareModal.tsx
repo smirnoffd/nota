@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Check, Copy, Link2, Trash2, X } from 'lucide-react'
 import { api } from '../api'
-import type { Page, Share } from '../types'
+import type { PageSummary, Share } from '../types'
 
 type ShareModalProps = {
-  page: Page
+  page: PageSummary
   onClose: () => void
 }
 

@@ -4,17 +4,22 @@ import { ChevronRight, Download, FileText, Folder, FolderPlus, Image, Loader2, P
 import { api } from './api'
 import type { AssetSelection } from './assetData'
 import AssetPickerModal from './components/AssetPickerModal'
+import ConfirmModal from './components/ConfirmModal'
 import DocumentEditor from './components/Editor'
 import ExportModal from './components/ExportModal'
 import FolderCover from './components/FolderCover'
 import FolderIcon from './components/FolderIcon'
 import FolderView from './components/FolderView'
 import ImportModal from './components/ImportModal'
+import type { ItemAction } from './components/ItemMenu'
 import Logo from './components/Logo'
+import MoveModal from './components/MoveModal'
+import RenameModal from './components/RenameModal'
 import SearchModal from './components/SearchModal'
 import SharedView from './components/SharedView'
 import ShareModal from './components/ShareModal'
 import Sidebar from './components/Sidebar'
+import TrashModal from './components/TrashModal'
 import type { Page, PageSummary, TiptapJSON, User } from './types'
 
 function Login({ onLogin }: { onLogin: (username: string, password: string) => Promise<void> }) {
@@ -41,7 +46,7 @@ function Login({ onLogin }: { onLogin: (username: string, password: string) => P
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+    <div className="flex min-h-screen items-start justify-center bg-canvas px-4 pt-24">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 w-fit"><Logo size={44} /></div>
@@ -88,17 +93,28 @@ function WorkspaceApp() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [moveOpen, setMoveOpen] = useState(false)
-  const [moveParent, setMoveParent] = useState<number | null>(null)
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const [coverPickerOpen, setCoverPickerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
-  const [shareOpen, setShareOpen] = useState(false)
+  const [shareItem, setShareItem] = useState<PageSummary | null>(null)
+  const [renameItem, setRenameItem] = useState<PageSummary | null>(null)
+  const [moveItem, setMoveItem] = useState<PageSummary | null>(null)
+  const [deleteItem, setDeleteItem] = useState<PageSummary | null>(null)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [trashed, setTrashed] = useState<PageSummary[]>([])
+  const [trashLoading, setTrashLoading] = useState(false)
+  const [permanentDeleteItem, setPermanentDeleteItem] = useState<PageSummary | null>(null)
 
   const refreshPages = useCallback(async () => {
     const items = await api.pages()
     setPages(items)
+    return items
+  }, [])
+
+  const refreshTrash = useCallback(async () => {
+    const items = await api.trash()
+    setTrashed(items)
     return items
   }, [])
 
@@ -135,6 +151,8 @@ function WorkspaceApp() {
     else {
       setPages([])
       setSelected(null)
+      setTrashed([])
+      setTrashOpen(false)
     }
   }, [user, initializeWorkspace])
 
@@ -166,6 +184,8 @@ function WorkspaceApp() {
       setUser(null)
       setSelected(null)
       setPages([])
+      setTrashed([])
+      setTrashOpen(false)
     }
   }
 
@@ -254,42 +274,103 @@ function WorkspaceApp() {
     setPages((current) => current.map((item) => item.id === selected.id ? { ...item, icon_type: updated.icon_type, icon_value: updated.icon_value, cover_type: updated.cover_type, cover_value: updated.cover_value, updated_at: updated.updated_at } : item))
   }
 
-  const handleDelete = async () => {
-    if (!selected || !window.confirm(selected.is_folder ? `Удалить папку «${selected.title}» и все вложенные элементы?` : `Удалить страницу «${selected.title}»?`)) return
+  const handleCopy = async (item: PageSummary) => {
     setBusy(true)
     setError('')
     try {
-      await api.deletePage(selected.id)
-      const items = await refreshPages()
-      if (items.length > 0) await selectPage(items[0].id)
-      else {
-        setSelected(null)
-        setTitleDraft('')
-      }
+      const created = await api.copyPage(item.id)
+      await refreshPages()
+      await selectPage(created.id)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось удалить страницу')
+      setError(reason instanceof Error ? reason.message : 'Не удалось создать копию')
     } finally {
       setBusy(false)
     }
   }
 
-  const openMove = () => {
-    if (!selected) return
-    setMoveParent(selected.parent_id)
-    setMoveOpen(true)
+  const handleItemAction = (action: ItemAction, item: PageSummary) => {
+    if (action === 'copy') void handleCopy(item)
+    if (action === 'share') setShareItem(item)
+    if (action === 'rename') setRenameItem(item)
+    if (action === 'move') setMoveItem(item)
+    if (action === 'delete') setDeleteItem(item)
   }
 
-  const handleMove = async () => {
-    if (!selected) return
+  const handleRenamed = (updated: Page) => {
+    setPages((current) => current.map((item) => item.id === updated.id ? { ...item, title: updated.title, updated_at: updated.updated_at } : item))
+    setSelected((current) => current?.id === updated.id ? { ...current, title: updated.title, updated_at: updated.updated_at } : current)
+    if (selected?.id === updated.id) setTitleDraft(updated.title)
+    setError('')
+  }
+
+  const handleMoved = (updated: Page) => {
+    setPages((current) => current.map((item) => item.id === updated.id ? { ...item, parent_id: updated.parent_id, updated_at: updated.updated_at } : item))
+    setSelected((current) => current?.id === updated.id ? { ...current, parent_id: updated.parent_id, updated_at: updated.updated_at } : current)
+    void refreshPages().catch((reason) => setError(reason instanceof Error ? reason.message : 'Не удалось обновить структуру'))
+    setError('')
+  }
+
+  const handleTrashOpen = async () => {
+    setTrashOpen(true)
+    setTrashLoading(true)
+    setError('')
+    try {
+      await refreshTrash()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось открыть корзину')
+    } finally {
+      setTrashLoading(false)
+    }
+  }
+
+  const handleRestore = async (id: number) => {
     setBusy(true)
     setError('')
     try {
-      const updated = await api.updatePage(selected.id, { parent_id: moveParent })
-      setSelected((current) => current?.id === selected.id ? { ...current, parent_id: updated.parent_id, updated_at: updated.updated_at } : current)
-      await refreshPages()
-      setMoveOpen(false)
+      await api.restorePage(id)
+      await Promise.all([refreshPages(), refreshTrash()])
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось переместить страницу')
+      setError(reason instanceof Error ? reason.message : 'Не удалось восстановить элемент')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteItem) return
+    const item = deleteItem
+    setBusy(true)
+    setError('')
+    try {
+      await api.trashPage(item.id)
+      const items = await refreshPages()
+      if (selected && !items.some((page) => page.id === selected.id)) {
+        if (items.length > 0) await selectPage(items[0].id)
+        else {
+          setSelected(null)
+          setTitleDraft('')
+        }
+      }
+      setDeleteItem(null)
+      if (trashOpen) await refreshTrash()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось переместить в корзину')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePermanentDelete = async () => {
+    if (!permanentDeleteItem) return
+    const item = permanentDeleteItem
+    setBusy(true)
+    setError('')
+    try {
+      await api.deletePageForever(item.id)
+      await Promise.all([refreshPages(), refreshTrash()])
+      setPermanentDeleteItem(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось удалить навсегда')
     } finally {
       setBusy(false)
     }
@@ -309,22 +390,6 @@ function WorkspaceApp() {
     return result
   }, [pages, selected])
 
-  const moveCandidates = useMemo(() => {
-    if (!selected) return []
-    const excluded = new Set<number>([selected.id])
-    let changed = true
-    while (changed) {
-      changed = false
-      for (const item of pages) {
-        if (item.parent_id !== null && excluded.has(item.parent_id) && !excluded.has(item.id)) {
-          excluded.add(item.id)
-          changed = true
-        }
-      }
-    }
-    return pages.filter((item) => !excluded.has(item.id))
-  }, [pages, selected])
-
   const hasFolderCover = Boolean(selected?.is_folder && selected.cover_type !== 'none')
   const folderActionClass = hasFolderCover ? 'text-white/75 hover:bg-white/15 hover:text-white' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'
 
@@ -335,7 +400,17 @@ function WorkspaceApp() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
-      <Sidebar pages={pages} selectedId={selected?.id} username={user.username} onSelect={(id) => void handleSelect(id)} onCreate={(id) => void handleCreate(id)} onCreateFolder={(id) => void handleCreateFolder(id)} onLogout={() => void handleLogout()} />
+      <Sidebar
+        pages={pages}
+        selectedId={selected?.id}
+        username={user.username}
+        onSelect={(id) => void handleSelect(id)}
+        onCreate={(id) => void handleCreate(id)}
+        onCreateFolder={(id) => void handleCreateFolder(id)}
+        onAction={handleItemAction}
+        onOpenTrash={() => void handleTrashOpen()}
+        onLogout={() => void handleLogout()}
+      />
       <main className="flex min-w-0 flex-1 flex-col bg-white">
         <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-white px-5">
           <div className="flex min-w-0 items-center gap-1 text-sm text-neutral-400">
@@ -348,7 +423,7 @@ function WorkspaceApp() {
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {selected && <button type="button" onClick={() => setShareOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Share2 size={15} /><span className="hidden sm:inline">Доступ</span></button>}
+            {selected && <button type="button" onClick={() => setShareItem(selected)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Share2 size={15} /><span className="hidden sm:inline">Доступ</span></button>}
             {selected && !selected.is_folder && <button type="button" onClick={() => setExportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Download size={15} /><span className="hidden sm:inline">Экспорт</span></button>}
             <button type="button" onClick={() => setImportOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50"><Upload size={15} /><span className="hidden sm:inline">Импорт</span></button>
             <button type="button" onClick={() => setSearchOpen(true)} className="mr-2 flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs text-neutral-500 hover:bg-neutral-50">
@@ -357,8 +432,8 @@ function WorkspaceApp() {
               <kbd className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-neutral-400 md:inline">Ctrl K</kbd>
             </button>
             {selected && <>
-              <button type="button" title={selected.is_folder ? 'Переместить папку' : 'Переместить страницу'} onClick={openMove} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-800"><Folder size={17} /></button>
-              <button type="button" title={selected.is_folder ? 'Удалить папку' : 'Удалить страницу'} onClick={() => void handleDelete()} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={17} /></button>
+              <button type="button" title={selected.is_folder ? 'Переместить папку' : 'Переместить страницу'} onClick={() => setMoveItem(selected)} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-800"><Folder size={17} /></button>
+              <button type="button" title={selected.is_folder ? 'Удалить папку' : 'Удалить страницу'} onClick={() => setDeleteItem(selected)} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={17} /></button>
             </>}
           </div>
         </header>
@@ -420,7 +495,7 @@ function WorkspaceApp() {
         )}
       </main>
 
-      {shareOpen && selected && <ShareModal page={selected} onClose={() => setShareOpen(false)} />}
+      {shareItem && <ShareModal page={shareItem} onClose={() => setShareItem(null)} />}
       {exportOpen && selected && !selected.is_folder && <ExportModal page={selected} onClose={() => setExportOpen(false)} onExport={handleExport} />}
       {importOpen && <ImportModal
         folders={pages.filter((page) => page.is_folder)}
@@ -443,29 +518,32 @@ function WorkspaceApp() {
         onSave={(selection: AssetSelection) => saveFolderVisuals({ cover_type: selection.type, cover_value: selection.value })}
       />}
       {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} onSelect={(id) => { setSearchOpen(false); void handleSelect(id) }} />}
-      {moveOpen && selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/20 px-4 backdrop-blur-sm" onMouseDown={() => setMoveOpen(false)}>
-          <div className="w-full max-w-md rounded-xl border border-line bg-white p-6 shadow-modal" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-semibold">Переместить страницу</h2>
-                <p className="mt-1 text-sm text-neutral-400">Выберите новую родительскую страницу</p>
-              </div>
-              <button type="button" onClick={() => setMoveOpen(false)} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100" aria-label="Закрыть"><X size={18} /></button>
-            </div>
-            <label className="mt-6 block text-xs font-medium text-neutral-600">Родительская страница
-              <select value={moveParent ?? ''} onChange={(event) => setMoveParent(event.target.value ? Number(event.target.value) : null)} className="mt-2 h-10 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-neutral-400">
-                <option value="">Без родителя (корень)</option>
-                {moveCandidates.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-              </select>
-            </label>
-            <div className="mt-6 flex justify-end gap-2">
-              <button type="button" onClick={() => setMoveOpen(false)} className="rounded-lg px-4 py-2 text-sm text-neutral-500 hover:bg-neutral-100">Отмена</button>
-              <button type="button" disabled={busy} onClick={() => void handleMove()} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-50">Переместить</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {renameItem && <RenameModal page={renameItem} onClose={() => setRenameItem(null)} onSaved={handleRenamed} />}
+      {moveItem && <MoveModal page={moveItem} pages={pages} onClose={() => setMoveItem(null)} onMoved={handleMoved} />}
+      {deleteItem && <ConfirmModal
+        title={deleteItem.is_folder ? 'Переместить папку в корзину?' : 'Переместить страницу в корзину?'}
+        description={deleteItem.is_folder ? `Папка «${deleteItem.title}» и все её вложенные элементы будут перемещены в корзину. Их можно будет восстановить.` : `Страница «${deleteItem.title}» будет перемещена в корзину. Её можно будет восстановить.`}
+        confirmLabel="В корзину"
+        busy={busy}
+        onConfirm={() => void handleDeleteConfirm()}
+        onClose={() => setDeleteItem(null)}
+      />}
+      {trashOpen && <TrashModal
+        items={trashed}
+        loading={trashLoading}
+        busy={busy}
+        onClose={() => setTrashOpen(false)}
+        onRestore={(id) => void handleRestore(id)}
+        onDelete={setPermanentDeleteItem}
+      />}
+      {permanentDeleteItem && <ConfirmModal
+        title="Удалить навсегда?"
+        description={`«${permanentDeleteItem.title}» и всё его содержимое будут удалены без возможности восстановления.`}
+        confirmLabel="Удалить навсегда"
+        busy={busy}
+        onConfirm={() => void handlePermanentDelete()}
+        onClose={() => setPermanentDeleteItem(null)}
+      />}
       {error && (
         <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-lg bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
           <span>{error}</span>

@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, FolderPlus, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderPlus, Plus, Trash2 } from 'lucide-react'
 import type { PageSummary } from '../types'
 import FolderIcon from './FolderIcon'
+import ItemMenu from './ItemMenu'
+import type { ItemAction } from './ItemMenu'
 import Logo from './Logo'
 
 type SidebarProps = {
@@ -11,6 +13,8 @@ type SidebarProps = {
   onSelect: (id: number) => void
   onCreate: (parentId: number | null) => void
   onCreateFolder: (parentId: number | null) => void
+  onAction: (action: ItemAction, page: PageSummary) => void
+  onOpenTrash: () => void
   onLogout: () => void
 }
 
@@ -24,9 +28,10 @@ type TreeNodeProps = {
   onSelect: (id: number) => void
   onCreate: (parentId: number) => void
   onCreateFolder: (parentId: number) => void
+  onAction: (action: ItemAction, page: PageSummary) => void
 }
 
-function TreeNode({ page, pages, selectedId, depth, collapsed, onToggle, onSelect, onCreate, onCreateFolder }: TreeNodeProps) {
+function TreeNode({ page, pages, selectedId, depth, collapsed, onToggle, onSelect, onCreate, onCreateFolder, onAction }: TreeNodeProps) {
   const children = pages.filter((item) => item.parent_id === page.id)
   const isCollapsed = collapsed.has(page.id)
   return (
@@ -47,7 +52,8 @@ function TreeNode({ page, pages, selectedId, depth, collapsed, onToggle, onSelec
           <FolderIcon page={page} size={15} className="shrink-0 text-neutral-400" />
           <span className="truncate">{page.title}</span>
         </button>
-        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
+        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <ItemMenu page={page} onAction={onAction} />
           <button
             type="button"
             title="Создать вложенную страницу"
@@ -80,13 +86,14 @@ function TreeNode({ page, pages, selectedId, depth, collapsed, onToggle, onSelec
           onSelect={onSelect}
           onCreate={onCreate}
           onCreateFolder={onCreateFolder}
+          onAction={onAction}
         />
       ))}
     </div>
   )
 }
 
-export default function Sidebar({ pages, selectedId, username, onSelect, onCreate, onCreateFolder, onLogout }: SidebarProps) {
+export default function Sidebar({ pages, selectedId, username, onSelect, onCreate, onCreateFolder, onAction, onOpenTrash, onLogout }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
   const roots = pages.filter((page) => page.parent_id === null)
   const toggle = (id: number) => {
@@ -132,9 +139,16 @@ export default function Sidebar({ pages, selectedId, username, onSelect, onCreat
             onSelect={onSelect}
             onCreate={onCreate}
             onCreateFolder={onCreateFolder}
+            onAction={onAction}
           />
         ))}
       </nav>
+      <div className="px-3 pb-2">
+        <button type="button" onClick={onOpenTrash} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-neutral-500 transition-colors hover:bg-neutral-200/60 hover:text-neutral-900">
+          <Trash2 size={15} />
+          Корзина
+        </button>
+      </div>
       <div className="flex items-center justify-between border-t border-line px-5 py-4">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-xs font-semibold uppercase">{username.slice(0, 1)}</div>

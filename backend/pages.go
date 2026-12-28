@@ -7,10 +7,15 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 )
 
 var errParentNotFound = errors.New("parent page not found")
 var errPageCycle = errors.New("a page cannot be moved below itself")
+
+const trashedRootCondition = `p.deleted_at IS NOT NULL AND (p.parent_id IS NULL OR NOT EXISTS (
+	SELECT 1 FROM pages parent WHERE parent.id = p.parent_id AND parent.deleted_at IS NOT NULL
+))`
 
 type searchResult struct {
 	ID         int64  `json:"id"`
@@ -26,7 +31,7 @@ type searchResult struct {
 }
 
 func (s *server) listPages(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), "SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, updated_at FROM pages ORDER BY parent_id, title COLLATE NOCASE")
+	rows, err := s.db.QueryContext(r.Context(), "SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, updated_at FROM pages WHERE deleted_at IS NULL ORDER BY parent_id, title COLLATE NOCASE")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list pages")
 		return
@@ -61,7 +66,7 @@ func (s *server) loadPage(ctx context.Context, id int64) (page, error) {
 	var parent sql.NullInt64
 	var content string
 	var isFolder int
-	err := s.db.QueryRowContext(ctx, "SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, content, updated_at FROM pages WHERE id = ?", id).Scan(&item.ID, &parent, &item.Title, &isFolder, &item.IconType, &item.IconValue, &item.CoverType, &item.CoverValue, &content, &item.UpdatedAt)
+	err := s.db.QueryRowContext(ctx, "SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, content, updated_at FROM pages WHERE id = ? AND deleted_at IS NULL", id).Scan(&item.ID, &parent, &item.Title, &isFolder, &item.IconType, &item.IconValue, &item.CoverType, &item.CoverValue, &content, &item.UpdatedAt)
 	if err != nil {
 		return page{}, err
 	}
@@ -134,7 +139,7 @@ func (s *server) createPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if request.ParentID != nil {
 		var exists int
-		err := s.db.QueryRowContext(r.Context(), "SELECT 1 FROM pages WHERE id = ?", *request.ParentID).Scan(&exists)
+		err := s.db.QueryRowContext(r.Context(), "SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL", *request.ParentID).Scan(&exists)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusBadRequest, errParentNotFound.Error())
 			return
@@ -273,7 +278,7 @@ func (s *server) updatePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := tx.ExecContext(r.Context(), `UPDATE pages
 		SET parent_id = ?, title = ?, content = ?, content_text = ?, icon_type = ?, icon_value = ?, cover_type = ?, cover_value = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?`, parentID, title, string(content), extractText(string(content)), iconType, iconValue, coverType, coverValue, id); err != nil {
+		WHERE id = ? AND deleted_at IS NULL`, parentID, title, string(content), extractText(string(content)), iconType, iconValue, coverType, coverValue, id); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not update page")
 		return
 	}
@@ -295,7 +300,7 @@ func validateParent(ctx context.Context, tx *sql.Tx, pageID int64, parentID *int
 		return nil
 	}
 	var exists int
-	err := tx.QueryRowContext(ctx, "SELECT 1 FROM pages WHERE id = ?", *parentID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, "SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL", *parentID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errParentNotFound
 	}
@@ -304,9 +309,9 @@ func validateParent(ctx context.Context, tx *sql.Tx, pageID int64, parentID *int
 	}
 	var cycle int
 	err = tx.QueryRowContext(ctx, `WITH RECURSIVE descendants(id) AS (
-		SELECT id FROM pages WHERE id = ?
+		SELECT id FROM pages WHERE id = ? AND deleted_at IS NULL
 		UNION ALL
-		SELECT p.id FROM pages p JOIN descendants d ON p.parent_id = d.id
+		SELECT p.id FROM pages p JOIN descendants d ON p.parent_id = d.id WHERE p.deleted_at IS NULL
 	) SELECT 1 FROM descendants WHERE id = ? LIMIT 1`, pageID, *parentID).Scan(&cycle)
 	if err == nil {
 		return errPageCycle
@@ -323,17 +328,258 @@ func (s *server) deletePage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid page id")
 		return
 	}
+	if _, err := s.loadPage(r.Context(), id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "page not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not load page")
+		}
+		return
+	}
+	deletedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := s.db.ExecContext(r.Context(), `WITH RECURSIVE descendants(id) AS (
+		SELECT id FROM pages WHERE id = ?
+		UNION ALL
+		SELECT p.id FROM pages p JOIN descendants d ON p.parent_id = d.id WHERE p.deleted_at IS NULL
+	)
+	UPDATE pages SET deleted_at = ?, updated_at = CURRENT_TIMESTAMP
+	WHERE id IN (SELECT id FROM descendants) AND deleted_at IS NULL`, id, deletedAt)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not move page to trash")
+		return
+	}
+	updated, err := result.RowsAffected()
+	if err != nil || updated == 0 {
+		writeError(w, http.StatusNotFound, "page not found")
+		return
+	}
+	s.info("page moved to trash", "page_id", id)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type copyPageRow struct {
+	ID          int64
+	ParentID    sql.NullInt64
+	Title       string
+	Content     string
+	ContentText string
+	IsFolder    int
+	IconType    string
+	IconValue   string
+	CoverType   string
+	CoverValue  string
+	Depth       int
+}
+
+func (s *server) copyPage(w http.ResponseWriter, r *http.Request) {
+	id, err := parsePageID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid page id")
+		return
+	}
+	source, err := s.loadPage(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "page not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load page")
+		return
+	}
+	copyTitle, err := normalizeTitle(source.Title + " (копия)")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	rows, err := s.db.QueryContext(r.Context(), `WITH RECURSIVE tree(id, parent_id, title, content, content_text, is_folder, icon_type, icon_value, cover_type, cover_value, depth) AS (
+		SELECT id, parent_id, title, content, content_text, is_folder, icon_type, icon_value, cover_type, cover_value, 0
+		FROM pages WHERE id = ? AND deleted_at IS NULL
+		UNION ALL
+		SELECT p.id, p.parent_id, p.title, p.content, p.content_text, p.is_folder, p.icon_type, p.icon_value, p.cover_type, p.cover_value, t.depth + 1
+		FROM pages p JOIN tree t ON p.parent_id = t.id WHERE p.deleted_at IS NULL
+	)
+	SELECT id, parent_id, title, content, content_text, is_folder, icon_type, icon_value, cover_type, cover_value, depth
+	FROM tree ORDER BY depth, id`, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not copy page")
+		return
+	}
+	items := make([]copyPageRow, 0)
+	for rows.Next() {
+		var item copyPageRow
+		if err := rows.Scan(&item.ID, &item.ParentID, &item.Title, &item.Content, &item.ContentText, &item.IsFolder, &item.IconType, &item.IconValue, &item.CoverType, &item.CoverValue, &item.Depth); err != nil {
+			rows.Close()
+			writeError(w, http.StatusInternalServerError, "could not copy page")
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusInternalServerError, "could not copy page")
+		return
+	}
+	rows.Close()
+	if len(items) == 0 {
+		writeError(w, http.StatusNotFound, "page not found")
+		return
+	}
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not copy page")
+		return
+	}
+	defer tx.Rollback()
+	idMap := make(map[int64]int64, len(items))
+	var copiedRoot int64
+	for _, item := range items {
+		var parentID any
+		if item.Depth == 0 {
+			if item.ParentID.Valid {
+				parentID = item.ParentID.Int64
+			}
+		} else {
+			if !item.ParentID.Valid {
+				writeError(w, http.StatusInternalServerError, "could not copy page")
+				return
+			}
+			mapped, ok := idMap[item.ParentID.Int64]
+			if !ok {
+				writeError(w, http.StatusInternalServerError, "could not copy page")
+				return
+			}
+			parentID = mapped
+		}
+		title := item.Title
+		if item.Depth == 0 {
+			title = copyTitle
+		}
+		result, err := tx.ExecContext(r.Context(), `INSERT INTO pages(parent_id, title, content, content_text, is_folder, icon_type, icon_value, cover_type, cover_value)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, parentID, title, item.Content, item.ContentText, item.IsFolder, item.IconType, item.IconValue, item.CoverType, item.CoverValue)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not copy page")
+			return
+		}
+		newID, err := result.LastInsertId()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not copy page")
+			return
+		}
+		idMap[item.ID] = newID
+		if item.Depth == 0 {
+			copiedRoot = newID
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not copy page")
+		return
+	}
+	created, err := s.loadPage(r.Context(), copiedRoot)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not copy page")
+		return
+	}
+	s.info("page copied", "page_id", id, "copy_id", copiedRoot, "title", created.Title)
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *server) listTrashedPages(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT p.id, p.parent_id, p.title, p.is_folder, p.icon_type, p.icon_value, p.cover_type, p.cover_value, p.updated_at
+		FROM pages p WHERE `+trashedRootCondition+` ORDER BY p.deleted_at DESC, p.title COLLATE NOCASE`)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list trash")
+		return
+	}
+	defer rows.Close()
+	pages := make([]page, 0)
+	for rows.Next() {
+		var item page
+		var parent sql.NullInt64
+		var isFolder int
+		if err := rows.Scan(&item.ID, &parent, &item.Title, &isFolder, &item.IconType, &item.IconValue, &item.CoverType, &item.CoverValue, &item.UpdatedAt); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not list trash")
+			return
+		}
+		if parent.Valid {
+			value := parent.Int64
+			item.ParentID = &value
+		}
+		item.IsFolder = isFolder != 0
+		pages = append(pages, item)
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list trash")
+		return
+	}
+	writeJSON(w, http.StatusOK, pages)
+}
+
+func (s *server) loadTrashedRoot(ctx context.Context, id int64) (string, error) {
+	var deletedAt string
+	err := s.db.QueryRowContext(ctx, "SELECT p.deleted_at FROM pages p WHERE p.id = ? AND "+trashedRootCondition, id).Scan(&deletedAt)
+	return deletedAt, err
+}
+
+func (s *server) restorePage(w http.ResponseWriter, r *http.Request) {
+	id, err := parsePageID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid page id")
+		return
+	}
+	deletedAt, err := s.loadTrashedRoot(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "trashed page not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load trashed page")
+		return
+	}
+	result, err := s.db.ExecContext(r.Context(), `WITH RECURSIVE descendants(id) AS (
+		SELECT id FROM pages WHERE id = ?
+		UNION ALL
+		SELECT p.id FROM pages p JOIN descendants d ON p.parent_id = d.id
+	)
+	UPDATE pages SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+	WHERE deleted_at = ? AND id IN (SELECT id FROM descendants)`, id, deletedAt)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not restore page")
+		return
+	}
+	restored, err := result.RowsAffected()
+	if err != nil || restored == 0 {
+		writeError(w, http.StatusNotFound, "trashed page not found")
+		return
+	}
+	s.info("page restored", "page_id", id)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) permanentlyDeletePage(w http.ResponseWriter, r *http.Request) {
+	id, err := parsePageID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid page id")
+		return
+	}
+	if _, err := s.loadTrashedRoot(r.Context(), id); errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "trashed page not found")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load trashed page")
+		return
+	}
 	result, err := s.db.ExecContext(r.Context(), "DELETE FROM pages WHERE id = ?", id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not delete page")
+		writeError(w, http.StatusInternalServerError, "could not permanently delete page")
 		return
 	}
 	deleted, err := result.RowsAffected()
 	if err != nil || deleted == 0 {
-		writeError(w, http.StatusNotFound, "page not found")
+		writeError(w, http.StatusNotFound, "trashed page not found")
 		return
 	}
-	s.info("page deleted", "page_id", id)
+	s.info("page permanently deleted", "page_id", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -346,7 +592,7 @@ func (s *server) searchPages(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT p.id, p.parent_id, p.title, p.is_folder, p.icon_type, p.icon_value, p.cover_type, p.cover_value, p.updated_at,
 		snippet(pages_fts, 1, '', '', '…', 24)
 		FROM pages_fts JOIN pages p ON p.id = pages_fts.rowid
-		WHERE pages_fts MATCH ? ORDER BY rank LIMIT 30`, makeFTSQuery(query))
+		WHERE pages_fts MATCH ? AND p.deleted_at IS NULL ORDER BY rank LIMIT 30`, makeFTSQuery(query))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "search failed")
 		return

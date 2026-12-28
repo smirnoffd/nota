@@ -104,7 +104,7 @@ func (s *server) importFile(w http.ResponseWriter, r *http.Request) {
 		}
 		parentID = &value
 		var exists int
-		err = s.db.QueryRowContext(r.Context(), "SELECT 1 FROM pages WHERE id = ?", value).Scan(&exists)
+		err = s.db.QueryRowContext(r.Context(), "SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL", value).Scan(&exists)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusBadRequest, "destination folder not found")
 			return

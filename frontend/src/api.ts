@@ -41,7 +41,11 @@ export const api = {
     method: 'PATCH',
     body: JSON.stringify(changes),
   }),
-  deletePage: (id: number) => request<{ ok: boolean }>(`/api/pages/${id}`, { method: 'DELETE' }),
+  copyPage: (id: number) => request<Page>(`/api/pages/${id}/copy`, { method: 'POST' }),
+  trashPage: (id: number) => request<{ ok: boolean }>(`/api/pages/${id}`, { method: 'DELETE' }),
+  trash: () => request<PageSummary[]>('/api/trash'),
+  restorePage: (id: number) => request<{ ok: boolean }>(`/api/trash/${id}/restore`, { method: 'POST' }),
+  deletePageForever: (id: number) => request<{ ok: boolean }>(`/api/trash/${id}`, { method: 'DELETE' }),
   shares: (id: number) => request<Share[]>(`/api/pages/${id}/shares`),
   createShare: (id: number, permission: 'read' | 'write') => request<Share>(`/api/pages/${id}/share`, {
     method: 'POST',

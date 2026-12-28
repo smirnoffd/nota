@@ -62,7 +62,7 @@ func (s *server) getShare(ctx context.Context, token string) (share, error) {
 	var result share
 	var targetIsFolder int
 	err := s.db.QueryRowContext(ctx, `SELECT s.token, s.page_id, s.permission, s.created_at, p.is_folder
-		FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.token = ?`, token).Scan(&result.Token, &result.PageID, &result.Permission, &result.CreatedAt, &targetIsFolder)
+		FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.token = ? AND p.deleted_at IS NULL`, token).Scan(&result.Token, &result.PageID, &result.Permission, &result.CreatedAt, &targetIsFolder)
 	result.TargetIsFolder = targetIsFolder != 0
 	return result, err
 }
@@ -161,15 +161,15 @@ func (s *server) revokeShare(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) sharedPages(ctx context.Context, item share) ([]page, error) {
 	query := `SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, updated_at
-		FROM pages WHERE id = ?`
+		FROM pages WHERE id = ? AND deleted_at IS NULL`
 	args := []any{item.PageID}
 	if item.TargetIsFolder {
 		query = `WITH RECURSIVE scoped(id) AS (
-			SELECT id FROM pages WHERE id = ?
+			SELECT id FROM pages WHERE id = ? AND deleted_at IS NULL
 			UNION ALL
-			SELECT p.id FROM pages p JOIN scoped s ON p.parent_id = s.id
+			SELECT p.id FROM pages p JOIN scoped s ON p.parent_id = s.id WHERE p.deleted_at IS NULL
 		) SELECT id, parent_id, title, is_folder, icon_type, icon_value, cover_type, cover_value, updated_at
-		FROM pages WHERE id IN (SELECT id FROM scoped)`
+		FROM pages WHERE id IN (SELECT id FROM scoped) AND deleted_at IS NULL`
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -212,9 +212,9 @@ func (s *server) sharedPageAllowed(ctx context.Context, item share, pageID int64
 	}
 	var allowed int
 	err := s.db.QueryRowContext(ctx, `WITH RECURSIVE scoped(id) AS (
-		SELECT id FROM pages WHERE id = ?
+		SELECT id FROM pages WHERE id = ? AND deleted_at IS NULL
 		UNION ALL
-		SELECT p.id FROM pages p JOIN scoped s ON p.parent_id = s.id
+		SELECT p.id FROM pages p JOIN scoped s ON p.parent_id = s.id WHERE p.deleted_at IS NULL
 	) SELECT 1 FROM scoped WHERE id = ?`, item.PageID, pageID).Scan(&allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -344,7 +344,7 @@ func (s *server) publicShareUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := s.db.ExecContext(r.Context(), `UPDATE pages SET title = ?, content = ?, content_text = ?, icon_type = ?, icon_value = ?, cover_type = ?, cover_value = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, title, string(content), extractText(string(content)), iconType, iconValue, coverType, coverValue, pageID); err != nil {
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE pages SET title = ?, content = ?, content_text = ?, icon_type = ?, icon_value = ?, cover_type = ?, cover_value = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL`, title, string(content), extractText(string(content)), iconType, iconValue, coverType, coverValue, pageID); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not update shared page")
 		return
 	}
@@ -388,7 +388,7 @@ func (s *server) publicShareCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var parentIsFolder int
-	if err := s.db.QueryRowContext(r.Context(), "SELECT is_folder FROM pages WHERE id = ?", parentID).Scan(&parentIsFolder); err != nil || parentIsFolder == 0 {
+	if err := s.db.QueryRowContext(r.Context(), "SELECT is_folder FROM pages WHERE id = ? AND deleted_at IS NULL", parentID).Scan(&parentIsFolder); err != nil || parentIsFolder == 0 {
 		writeError(w, http.StatusBadRequest, "parent must be a shared folder")
 		return
 	}

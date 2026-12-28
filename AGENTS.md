@@ -76,7 +76,8 @@ nota-mvp/
 │   │   ├── 001_init.sql
 │   │   ├── 002_folders.sql
 │   │   ├── 003_folder_assets.sql
-│   │   └── 004_shares.sql
+│   │   ├── 004_shares.sql
+│   │   └── 005_trash.sql
 │   ├── assets/                 # embedded Noto TTF fonts and licenses
 │   └── web/dist/               # generated frontend bundle; do not edit
 ├── frontend/
@@ -145,7 +146,11 @@ Login uses bcrypt password comparison and creates a random session token. The co
 - `POST /api/pages`
 - `GET /api/pages/{id}`
 - `PATCH /api/pages/{id}`
-- `DELETE /api/pages/{id}`
+- `POST /api/pages/{id}/copy`
+- `DELETE /api/pages/{id}` — moves the page and its active descendants to trash
+- `GET /api/trash`
+- `POST /api/trash/{id}/restore`
+- `DELETE /api/trash/{id}` — permanently deletes a trashed root and its contents
 - `GET /api/search?q=...`
 - `POST /api/import`
 - `GET /api/pages/{id}/export?format=docx|pdf|md`
@@ -153,6 +158,8 @@ Login uses bcrypt password comparison and creates a random session token. The co
 - `GET /api/assets/{id}`
 
 Page/folder creation uses `title`, optional `parent_id`, `is_folder`, and folder asset fields. Page content is a Tiptap JSON object with root `type: "doc"`.
+
+Trash uses `pages.deleted_at`. Deleting a folder marks its active subtree with the same timestamp so restore can bring back the whole subtree while leaving previously trashed children trashed. Trashed pages are excluded from workspace lists, search and public share scope. Copy duplicates the active subtree but does not duplicate shares.
 
 Folders cannot be exported; export is for pages only.
 
